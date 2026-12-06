@@ -112,6 +112,11 @@ namespace kera
                                       : "unknown attachment error";
         }
 
+        void logAttachmentFailure(const std::string& operation, const KeraAttachmentError& error)
+        {
+            sampleLogError(operation + ": " + attachmentErrorText(error));
+        }
+
         uint32_t attachmentSampleCountValue(KeraAttachmentSampleCount sample_count)
         {
             switch (sample_count)
@@ -433,7 +438,7 @@ namespace kera
             &error);
         if (!m_shadow_pipeline.isValid())
         {
-            sampleLogError("Failed to create Attachment Playground shadow pipeline: " + attachmentErrorText(error));
+            logAttachmentFailure("Failed to create Attachment Playground shadow pipeline: ", error);
             return false;
         }
 
@@ -621,7 +626,7 @@ namespace kera
                                   KERA_FRONT_FACE_COUNTER_CLOCKWISE, "Attachment Playground Scene Pipeline");
         if (!pipelines.scene.isValid())
         {
-            sampleLogError("Failed to create Attachment Playground scene pipeline: " + attachmentErrorText(error));
+            logAttachmentFailure("Failed to create Attachment Playground scene pipeline: ", error);
             destroyAttachmentPipelines(pipelines);
             return false;
         }
@@ -939,7 +944,7 @@ namespace kera
             &error);
         if (!resources.scene.isValid())
         {
-            sampleLogError("Failed to create Attachment Playground resolved colour: " + attachmentErrorText(error));
+            logAttachmentFailure("Failed to create Attachment Playground resolved colour: ", error);
             return false;
         }
 
@@ -958,7 +963,7 @@ namespace kera
                 &error);
             if (!resources.scene_msaa.isValid())
             {
-                sampleLogError("Failed to create Attachment Playground MSAA colour: " + attachmentErrorText(error));
+                logAttachmentFailure("Failed to create Attachment Playground MSAA colour: ", error);
                 destroyAttachmentResources(resources);
                 return false;
             }
@@ -977,7 +982,7 @@ namespace kera
             &error);
         if (!resources.scene_depth.isValid())
         {
-            sampleLogError("Failed to create Attachment Playground scene depth: " + attachmentErrorText(error));
+            logAttachmentFailure("Failed to create Attachment Playground scene depth: ", error);
             destroyAttachmentResources(resources);
             return false;
         }
@@ -996,7 +1001,7 @@ namespace kera
             &error);
         if (!resources.shadow.isValid())
         {
-            sampleLogError("Failed to create Attachment Playground shadow map: " + attachmentErrorText(error));
+            logAttachmentFailure("Failed to create Attachment Playground shadow map: ", error);
             destroyAttachmentResources(resources);
             return false;
         }
@@ -1939,7 +1944,7 @@ namespace kera
         {
             if (!m_renderer.beginAttachmentRendering(context.frame(), shadow_rendering_desc, &error))
             {
-                sampleLogError("Failed to begin Multi-Pass shadow rendering: " + attachmentErrorText(error));
+                logAttachmentFailure("Failed to begin Multi-Pass shadow rendering: ", error);
                 m_initialized = false;
                 return;
             }
@@ -1959,7 +1964,7 @@ namespace kera
             }
             if (!m_renderer.endAttachmentRendering(context.frame(), &error))
             {
-                sampleLogError("Failed to end Multi-Pass shadow rendering: " + attachmentErrorText(error));
+                logAttachmentFailure("Failed to end Multi-Pass shadow rendering: ", error);
                 m_initialized = false;
                 return;
             }
@@ -2032,7 +2037,7 @@ namespace kera
         {
             if (!m_renderer.beginAttachmentRendering(context.frame(), rendering_desc, &error))
             {
-                sampleLogError("Failed to begin Multi-Pass attachment rendering: " + attachmentErrorText(error));
+                logAttachmentFailure("Failed to begin Multi-Pass attachment rendering: ", error);
                 m_initialized = false;
                 return;
             }
@@ -2053,7 +2058,7 @@ namespace kera
 
             if (!m_renderer.endAttachmentRendering(context.frame(), &error))
             {
-                sampleLogError("Failed to end Multi-Pass attachment rendering: " + attachmentErrorText(error));
+                logAttachmentFailure("Failed to end Multi-Pass attachment rendering: ", error);
                 m_initialized = false;
                 return;
             }
@@ -2064,7 +2069,7 @@ namespace kera
             if (!m_renderer.resolveAttachmentTexture(context.frame(), m_attachment_resources.scene_msaa,
                                                      m_attachment_resources.scene, &error))
             {
-                sampleLogError("Failed to resolve Multi-Pass 4x MSAA scene attachment: " + attachmentErrorText(error));
+                logAttachmentFailure("Failed to resolve Multi-Pass 4x MSAA scene attachment: ", error);
                 m_initialized = false;
                 return;
             }
