@@ -416,6 +416,7 @@ namespace kera
                 .vertexBinding<SceneVertex>(0)
                 .field(KERA_VERTEX_FIELD(SceneVertex, position, 0, EVertexFormat::FLOAT3))
                 .layout();
+
         KeraAttachmentError error{};
         m_shadow_pipeline = m_renderer.createAttachmentGraphicsPipeline(
             {
@@ -438,7 +439,7 @@ namespace kera
             &error);
         if (!m_shadow_pipeline.isValid())
         {
-            logAttachmentFailure("Failed to create Attachment Playground shadow pipeline: ", error);
+            logAttachmentFailure("Failed to create Attachment Playground shadow pipeline", error);
             return false;
         }
 
@@ -448,36 +449,42 @@ namespace kera
                 .field(KERA_VERTEX_FIELD(FullscreenTriangleVertex, position, 0, EVertexFormat::FLOAT2))
                 .field(KERA_VERTEX_FIELD(FullscreenTriangleVertex, uv, 0, EVertexFormat::FLOAT2))
                 .layout();
+
         m_composite_pipeline = m_renderer.createGraphicsPipeline({
             .shader_program = m_composite_shader_program,
             .vertex_input = composite_vertex_input,
             .cull_mode = ECullModeKind::NONE,
             .debug_name = stringView("Attachment Playground Composite Pipeline"),
         });
+
         m_shadow_preview_pipeline = m_renderer.createGraphicsPipeline({
             .shader_program = m_shadow_preview_shader_program,
             .vertex_input = composite_vertex_input,
             .cull_mode = ECullModeKind::NONE,
             .debug_name = stringView("Attachment Playground Shadow Preview Pipeline"),
         });
+
         m_shadow_inset_pipeline = m_renderer.createGraphicsPipeline({
             .shader_program = m_shadow_inset_shader_program,
             .vertex_input = composite_vertex_input,
             .cull_mode = ECullModeKind::NONE,
             .debug_name = stringView("Attachment Playground Shadow Inset Pipeline"),
         });
+
         m_msaa_comparison_pipeline = m_renderer.createGraphicsPipeline({
             .shader_program = m_msaa_comparison_shader_program,
             .vertex_input = composite_vertex_input,
             .cull_mode = ECullModeKind::NONE,
             .debug_name = stringView("Attachment Playground MSAA Comparison Pipeline"),
         });
+
         m_shadow_comparison_pipeline = m_renderer.createGraphicsPipeline({
             .shader_program = m_shadow_comparison_shader_program,
             .vertex_input = composite_vertex_input,
             .cull_mode = ECullModeKind::NONE,
             .debug_name = stringView("Attachment Playground Shadow Comparison Pipeline"),
         });
+
         m_scene_sampler = m_renderer.createSampler({});
         m_shadow_inset_sampler = m_renderer.createSampler({
             .min_filter = KERA_SAMPLER_FILTER_NEAREST,
@@ -485,6 +492,7 @@ namespace kera
             .mip_filter = KERA_SAMPLER_MIP_FILTER_NEAREST,
             .debug_name = stringView("Attachment Playground Shadow Inset Sampler"),
         });
+
         if (!m_composite_pipeline.isValid() || !m_shadow_preview_pipeline.isValid() ||
             !m_shadow_inset_pipeline.isValid() || !m_msaa_comparison_pipeline.isValid() ||
             !m_shadow_comparison_pipeline.isValid() || !m_scene_sampler.isValid() || !m_shadow_inset_sampler.isValid())
@@ -504,6 +512,7 @@ namespace kera
             .source = EShaderSourceKind::SLANG_FILE,
             .debug_name = stringView("Attachment Playground Sponza Scene Shader"),
         });
+
         m_sponza_shadow_shader_program = m_renderer.createGraphicsShaderProgram({
             .path = sampleStringView(shader_path),
             .vertex_entry_point = stringView(multiPassSponzaShader::kShadowVertexEntryPoint),
@@ -511,6 +520,7 @@ namespace kera
             .source = EShaderSourceKind::SLANG_FILE,
             .debug_name = stringView("Attachment Playground Sponza Shadow Shader"),
         });
+
         if (!m_sponza_scene_shader_program.isValid() || !m_sponza_shadow_shader_program.isValid())
         {
             sampleLogError("Failed to create Attachment Playground Sponza shader programs.");
@@ -523,6 +533,7 @@ namespace kera
                 .field(KERA_VERTEX_FIELD(GltfVertex, position, 0, EVertexFormat::FLOAT3))
                 .field(KERA_VERTEX_FIELD(GltfVertex, uv, 0, EVertexFormat::FLOAT2))
                 .layout();
+
         KeraAttachmentError error{};
         const auto create_shadow_pipeline = [&](ECullModeKind cull_mode, const char* debug_name)
         {
@@ -546,14 +557,14 @@ namespace kera
                 },
                 &error);
         };
+
         m_sponza_shadow_pipeline =
             create_shadow_pipeline(ECullModeKind::NONE, "Attachment Playground Sponza Shadow Pipeline");
         m_sponza_shadow_double_sided_pipeline =
             create_shadow_pipeline(ECullModeKind::NONE, "Attachment Playground Sponza Shadow Double-Sided Pipeline");
         if (!m_sponza_shadow_pipeline.isValid() || !m_sponza_shadow_double_sided_pipeline.isValid())
         {
-            sampleLogError("Failed to create Attachment Playground Sponza shadow pipeline: " +
-                           attachmentErrorText(error));
+            logAttachmentFailure("Failed to create Attachment Playground Sponza shadow pipeline", error);
             return false;
         }
         return true;
@@ -599,16 +610,18 @@ namespace kera
                     .field(KERA_VERTEX_FIELD(GltfVertex, uv, 0, EVertexFormat::FLOAT2))
                     .field(KERA_VERTEX_FIELD(GltfVertex, tangent, 0, EVertexFormat::FLOAT4))
                     .layout();
+
             pipelines.sponza_scene =
                 create_scene_pipeline(m_sponza_scene_shader_program, vertex_input, ECullModeKind::BACK,
                                       KERA_FRONT_FACE_CLOCKWISE, "Attachment Playground Sponza Scene Pipeline");
+
             pipelines.sponza_scene_double_sided = create_scene_pipeline(
                 m_sponza_scene_shader_program, vertex_input, ECullModeKind::NONE, KERA_FRONT_FACE_CLOCKWISE,
                 "Attachment Playground Sponza Scene Double-Sided Pipeline");
+
             if (!pipelines.sponza_scene.isValid() || !pipelines.sponza_scene_double_sided.isValid())
             {
-                sampleLogError("Failed to create Attachment Playground Sponza scene pipeline: " +
-                               attachmentErrorText(error));
+                logAttachmentFailure("Failed to create Attachment Playground Sponza scene pipeline", error);
                 destroyAttachmentPipelines(pipelines);
                 return false;
             }
@@ -621,6 +634,7 @@ namespace kera
                 .field(KERA_VERTEX_FIELD(SceneVertex, position, 0, EVertexFormat::FLOAT3))
                 .field(KERA_VERTEX_FIELD(SceneVertex, color, 0, EVertexFormat::FLOAT3))
                 .layout();
+
         pipelines.scene =
             create_scene_pipeline(m_scene_shader_program, vertex_input, ECullModeKind::NONE,
                                   KERA_FRONT_FACE_COUNTER_CLOCKWISE, "Attachment Playground Scene Pipeline");
@@ -672,12 +686,15 @@ namespace kera
                     .field(KERA_VERTEX_FIELD(GltfVertex, uv, 0, EVertexFormat::FLOAT2))
                     .field(KERA_VERTEX_FIELD(GltfVertex, tangent, 0, EVertexFormat::FLOAT4))
                     .layout();
+
             pipelines.msaa_reference_sponza_scene = create_scene_pipeline(
                 m_sponza_scene_shader_program, vertex_input, ECullModeKind::BACK, KERA_FRONT_FACE_CLOCKWISE,
                 "Attachment Playground MSAA Reference Sponza Scene Pipeline");
+
             pipelines.msaa_reference_sponza_scene_double_sided = create_scene_pipeline(
                 m_sponza_scene_shader_program, vertex_input, ECullModeKind::NONE, KERA_FRONT_FACE_CLOCKWISE,
                 "Attachment Playground MSAA Reference Sponza Double-Sided Pipeline");
+
             if (pipelines.msaa_reference_sponza_scene.isValid() &&
                 pipelines.msaa_reference_sponza_scene_double_sided.isValid())
             {
@@ -692,17 +709,18 @@ namespace kera
                     .field(KERA_VERTEX_FIELD(SceneVertex, position, 0, EVertexFormat::FLOAT3))
                     .field(KERA_VERTEX_FIELD(SceneVertex, color, 0, EVertexFormat::FLOAT3))
                     .layout();
+
             pipelines.msaa_reference_scene = create_scene_pipeline(
                 m_scene_shader_program, vertex_input, ECullModeKind::NONE, KERA_FRONT_FACE_COUNTER_CLOCKWISE,
                 "Attachment Playground MSAA Reference Scene Pipeline");
+
             if (pipelines.msaa_reference_scene.isValid())
             {
                 return true;
             }
         }
 
-        sampleLogError("Failed to create Attachment Playground MSAA reference scene pipeline: " +
-                       attachmentErrorText(error));
+        logAttachmentFailure("Failed to create Attachment Playground MSAA reference scene pipeline", error);
         return false;
     }
 
@@ -930,78 +948,65 @@ namespace kera
         }
 
         KeraAttachmentError error{};
-        resources.scene = m_renderer.createAttachmentTexture(
-            {
-                .struct_size = sizeof(KeraAttachmentTextureDesc),
-                .width = extent.width,
-                .height = extent.height,
-                .format = KERA_TEXTURE_FORMAT_RGBA8,
-                .usage_flags = KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT | KERA_ATTACHMENT_TEXTURE_USAGE_SAMPLED |
+        const auto create_texture = [this, &error](uint32_t width, uint32_t height, KeraTextureFormat format,
+                                                   uint32_t usage_flags, KeraAttachmentSampleCount samples,
+                                                   const char* debug_name)
+        {
+            return m_renderer.createAttachmentTexture(
+                {
+                    .struct_size = sizeof(KeraAttachmentTextureDesc),
+                    .width = width,
+                    .height = height,
+                    .format = format,
+                    .usage_flags = usage_flags,
+                    .sample_count = samples,
+                    .debug_name = stringView(debug_name),
+                },
+                &error);
+        };
+
+        resources.scene =
+            create_texture(extent.width, extent.height, KERA_TEXTURE_FORMAT_RGBA8,
+                           KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT | KERA_ATTACHMENT_TEXTURE_USAGE_SAMPLED |
                                KERA_ATTACHMENT_TEXTURE_USAGE_TRANSFER_SRC,
-                .sample_count = KERA_ATTACHMENT_SAMPLE_COUNT_1,
-                .debug_name = stringView("Attachment Playground Resolved Colour"),
-            },
-            &error);
+                           KERA_ATTACHMENT_SAMPLE_COUNT_1, "Attachment Playground Resolved Colour");
+
         if (!resources.scene.isValid())
         {
-            logAttachmentFailure("Failed to create Attachment Playground resolved colour: ", error);
+            logAttachmentFailure("Failed to create Attachment Playground resolved colour", error);
             return false;
         }
 
         if (sample_count != KERA_ATTACHMENT_SAMPLE_COUNT_1)
         {
-            resources.scene_msaa = m_renderer.createAttachmentTexture(
-                {
-                    .struct_size = sizeof(KeraAttachmentTextureDesc),
-                    .width = extent.width,
-                    .height = extent.height,
-                    .format = KERA_TEXTURE_FORMAT_RGBA8,
-                    .usage_flags = KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT,
-                    .sample_count = sample_count,
-                    .debug_name = stringView("Attachment Playground MSAA Colour"),
-                },
-                &error);
+            resources.scene_msaa = create_texture(extent.width, extent.height, KERA_TEXTURE_FORMAT_RGBA8,
+                                                  KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT, sample_count,
+                                                  "Attachment Playground MSAA Colour");
             if (!resources.scene_msaa.isValid())
             {
-                logAttachmentFailure("Failed to create Attachment Playground MSAA colour: ", error);
+                logAttachmentFailure("Failed to create Attachment Playground MSAA colour", error);
                 destroyAttachmentResources(resources);
                 return false;
             }
         }
 
-        resources.scene_depth = m_renderer.createAttachmentTexture(
-            {
-                .struct_size = sizeof(KeraAttachmentTextureDesc),
-                .width = extent.width,
-                .height = extent.height,
-                .format = KERA_TEXTURE_FORMAT_DEPTH32,
-                .usage_flags = KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT,
-                .sample_count = sample_count,
-                .debug_name = stringView("Attachment Playground Scene Depth"),
-            },
-            &error);
+        resources.scene_depth = create_texture(extent.width, extent.height, KERA_TEXTURE_FORMAT_DEPTH32,
+                                               KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT, sample_count,
+                                               "Attachment Playground Scene Depth");
         if (!resources.scene_depth.isValid())
         {
-            logAttachmentFailure("Failed to create Attachment Playground scene depth: ", error);
+            logAttachmentFailure("Failed to create Attachment Playground scene depth", error);
             destroyAttachmentResources(resources);
             return false;
         }
 
-        resources.shadow = m_renderer.createAttachmentTexture(
-            {
-                .struct_size = sizeof(KeraAttachmentTextureDesc),
-                .width = config.shadow_resolution,
-                .height = config.shadow_resolution,
-                .format = KERA_TEXTURE_FORMAT_DEPTH32,
-                .usage_flags =
-                    KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT | KERA_ATTACHMENT_TEXTURE_USAGE_SAMPLED,
-                .sample_count = KERA_ATTACHMENT_SAMPLE_COUNT_1,
-                .debug_name = stringView("Attachment Playground Shadow Map"),
-            },
-            &error);
+        resources.shadow = create_texture(
+            config.shadow_resolution, config.shadow_resolution, KERA_TEXTURE_FORMAT_DEPTH32,
+            KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT | KERA_ATTACHMENT_TEXTURE_USAGE_SAMPLED,
+            KERA_ATTACHMENT_SAMPLE_COUNT_1, "Attachment Playground Shadow Map");
         if (!resources.shadow.isValid())
         {
-            logAttachmentFailure("Failed to create Attachment Playground shadow map: ", error);
+            logAttachmentFailure("Failed to create Attachment Playground shadow map", error);
             destroyAttachmentResources(resources);
             return false;
         }
@@ -1012,22 +1017,13 @@ namespace kera
                                              config.shadow_resolution > kShadowComparisonReferenceResolution;
         if (needs_shadow_comparison)
         {
-            resources.shadow_comparison_reference = m_renderer.createAttachmentTexture(
-                {
-                    .struct_size = sizeof(KeraAttachmentTextureDesc),
-                    .width = kShadowComparisonReferenceResolution,
-                    .height = kShadowComparisonReferenceResolution,
-                    .format = KERA_TEXTURE_FORMAT_DEPTH32,
-                    .usage_flags =
-                        KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT | KERA_ATTACHMENT_TEXTURE_USAGE_SAMPLED,
-                    .sample_count = KERA_ATTACHMENT_SAMPLE_COUNT_1,
-                    .debug_name = stringView("Attachment Playground Shadow Comparison Reference"),
-                },
-                &error);
+            resources.shadow_comparison_reference = create_texture(
+                kShadowComparisonReferenceResolution, kShadowComparisonReferenceResolution, KERA_TEXTURE_FORMAT_DEPTH32,
+                KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT | KERA_ATTACHMENT_TEXTURE_USAGE_SAMPLED,
+                KERA_ATTACHMENT_SAMPLE_COUNT_1, "Attachment Playground Shadow Comparison Reference");
             if (!resources.shadow_comparison_reference.isValid())
             {
-                sampleLogError("Failed to create Attachment Playground shadow comparison reference: " +
-                               attachmentErrorText(error));
+                logAttachmentFailure("Failed to create Attachment Playground shadow comparison reference", error);
                 destroyAttachmentResources(resources);
                 return false;
             }
@@ -1036,34 +1032,18 @@ namespace kera
         const bool needs_reference_scene = needs_msaa_reference || needs_shadow_comparison;
         if (needs_reference_scene)
         {
-            resources.msaa_reference_scene = m_renderer.createAttachmentTexture(
-                {
-                    .struct_size = sizeof(KeraAttachmentTextureDesc),
-                    .width = extent.width,
-                    .height = extent.height,
-                    .format = KERA_TEXTURE_FORMAT_RGBA8,
-                    .usage_flags =
-                        KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT | KERA_ATTACHMENT_TEXTURE_USAGE_SAMPLED,
-                    .sample_count = KERA_ATTACHMENT_SAMPLE_COUNT_1,
-                    .debug_name = stringView("Attachment Playground Diagnostic Reference Colour"),
-                },
-                &error);
-            resources.msaa_reference_scene_depth = m_renderer.createAttachmentTexture(
-                {
-                    .struct_size = sizeof(KeraAttachmentTextureDesc),
-                    .width = extent.width,
-                    .height = extent.height,
-                    .format = KERA_TEXTURE_FORMAT_DEPTH32,
-                    .usage_flags = KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT,
-                    .sample_count = KERA_ATTACHMENT_SAMPLE_COUNT_1,
-                    .debug_name = stringView("Attachment Playground Diagnostic Reference Depth"),
-                },
-                &error);
+            resources.msaa_reference_scene =
+                create_texture(extent.width, extent.height, KERA_TEXTURE_FORMAT_RGBA8,
+                               KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT | KERA_ATTACHMENT_TEXTURE_USAGE_SAMPLED,
+                               KERA_ATTACHMENT_SAMPLE_COUNT_1, "Attachment Playground Diagnostic Reference Colour");
+            resources.msaa_reference_scene_depth =
+                create_texture(extent.width, extent.height, KERA_TEXTURE_FORMAT_DEPTH32,
+                               KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT, KERA_ATTACHMENT_SAMPLE_COUNT_1,
+                               "Attachment Playground Diagnostic Reference Depth");
             if (!resources.msaa_reference_scene.isValid() || !resources.msaa_reference_scene_depth.isValid() ||
                 (needs_msaa_reference && !createMsaaReferenceAttachmentPipelines(pipelines)))
             {
-                sampleLogError("Failed to create Attachment Playground diagnostic reference attachments: " +
-                               attachmentErrorText(error));
+                logAttachmentFailure("Failed to create Attachment Playground diagnostic reference attachments", error);
                 destroyAttachmentResources(resources);
                 return false;
             }
@@ -1071,34 +1051,19 @@ namespace kera
 
         if (needs_shadow_comparison)
         {
-            resources.shadow_comparison_active_scene = m_renderer.createAttachmentTexture(
-                {
-                    .struct_size = sizeof(KeraAttachmentTextureDesc),
-                    .width = extent.width,
-                    .height = extent.height,
-                    .format = KERA_TEXTURE_FORMAT_RGBA8,
-                    .usage_flags =
-                        KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT | KERA_ATTACHMENT_TEXTURE_USAGE_SAMPLED,
-                    .sample_count = KERA_ATTACHMENT_SAMPLE_COUNT_1,
-                    .debug_name = stringView("Attachment Playground Shadow Comparison Active Colour"),
-                },
-                &error);
-            resources.shadow_comparison_active_scene_depth = m_renderer.createAttachmentTexture(
-                {
-                    .struct_size = sizeof(KeraAttachmentTextureDesc),
-                    .width = extent.width,
-                    .height = extent.height,
-                    .format = KERA_TEXTURE_FORMAT_DEPTH32,
-                    .usage_flags = KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT,
-                    .sample_count = sample_count,
-                    .debug_name = stringView("Attachment Playground Shadow Comparison Active Depth"),
-                },
-                &error);
+            resources.shadow_comparison_active_scene =
+                create_texture(extent.width, extent.height, KERA_TEXTURE_FORMAT_RGBA8,
+                               KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT | KERA_ATTACHMENT_TEXTURE_USAGE_SAMPLED,
+                               KERA_ATTACHMENT_SAMPLE_COUNT_1, "Attachment Playground Shadow Comparison Active Colour");
+            resources.shadow_comparison_active_scene_depth =
+                create_texture(extent.width, extent.height, KERA_TEXTURE_FORMAT_DEPTH32,
+                               KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT, sample_count,
+                               "Attachment Playground Shadow Comparison Active Depth");
             if (!resources.shadow_comparison_active_scene.isValid() ||
                 !resources.shadow_comparison_active_scene_depth.isValid())
             {
-                sampleLogError("Failed to create Attachment Playground shadow comparison active attachments: " +
-                               attachmentErrorText(error));
+                logAttachmentFailure("Failed to create Attachment Playground shadow comparison active attachments",
+                                     error);
                 destroyAttachmentResources(resources);
                 return false;
             }
@@ -1106,44 +1071,24 @@ namespace kera
 
         if (needs_shadow_comparison && sample_count != KERA_ATTACHMENT_SAMPLE_COUNT_1)
         {
-            resources.shadow_comparison_active_scene_msaa = m_renderer.createAttachmentTexture(
-                {
-                    .struct_size = sizeof(KeraAttachmentTextureDesc),
-                    .width = extent.width,
-                    .height = extent.height,
-                    .format = KERA_TEXTURE_FORMAT_RGBA8,
-                    .usage_flags = KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT,
-                    .sample_count = sample_count,
-                    .debug_name = stringView("Attachment Playground Shadow Comparison Active MSAA Colour"),
-                },
-                &error);
-            resources.shadow_comparison_scene_msaa = m_renderer.createAttachmentTexture(
-                {
-                    .struct_size = sizeof(KeraAttachmentTextureDesc),
-                    .width = extent.width,
-                    .height = extent.height,
-                    .format = KERA_TEXTURE_FORMAT_RGBA8,
-                    .usage_flags = KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT,
-                    .sample_count = sample_count,
-                    .debug_name = stringView("Attachment Playground Shadow Comparison Reference MSAA Colour"),
-                },
-                &error);
-            resources.shadow_comparison_scene_depth = m_renderer.createAttachmentTexture(
-                {
-                    .struct_size = sizeof(KeraAttachmentTextureDesc),
-                    .width = extent.width,
-                    .height = extent.height,
-                    .format = KERA_TEXTURE_FORMAT_DEPTH32,
-                    .usage_flags = KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT,
-                    .sample_count = sample_count,
-                    .debug_name = stringView("Attachment Playground Shadow Comparison Reference MSAA Depth"),
-                },
-                &error);
+            resources.shadow_comparison_active_scene_msaa = create_texture(
+                extent.width, extent.height, KERA_TEXTURE_FORMAT_RGBA8, KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT,
+                sample_count, "Attachment Playground Shadow Comparison Active MSAA Colour");
+
+            resources.shadow_comparison_scene_msaa = create_texture(
+                extent.width, extent.height, KERA_TEXTURE_FORMAT_RGBA8, KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT,
+                sample_count, "Attachment Playground Shadow Comparison Reference MSAA Colour");
+
+            resources.shadow_comparison_scene_depth =
+                create_texture(extent.width, extent.height, KERA_TEXTURE_FORMAT_DEPTH32,
+                               KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT, sample_count,
+                               "Attachment Playground Shadow Comparison Reference MSAA Depth");
+
             if (!resources.shadow_comparison_active_scene_msaa.isValid() ||
                 !resources.shadow_comparison_scene_msaa.isValid() || !resources.shadow_comparison_scene_depth.isValid())
             {
-                sampleLogError("Failed to create Attachment Playground shadow comparison MSAA attachments: " +
-                               attachmentErrorText(error));
+                logAttachmentFailure("Failed to create Attachment Playground shadow comparison MSAA attachments",
+                                     error);
                 destroyAttachmentResources(resources);
                 return false;
             }
@@ -1944,7 +1889,7 @@ namespace kera
         {
             if (!m_renderer.beginAttachmentRendering(context.frame(), shadow_rendering_desc, &error))
             {
-                logAttachmentFailure("Failed to begin Multi-Pass shadow rendering: ", error);
+                logAttachmentFailure("Failed to begin Multi-Pass shadow rendering", error);
                 m_initialized = false;
                 return;
             }
@@ -1964,7 +1909,7 @@ namespace kera
             }
             if (!m_renderer.endAttachmentRendering(context.frame(), &error))
             {
-                logAttachmentFailure("Failed to end Multi-Pass shadow rendering: ", error);
+                logAttachmentFailure("Failed to end Multi-Pass shadow rendering", error);
                 m_initialized = false;
                 return;
             }
@@ -1987,8 +1932,7 @@ namespace kera
             {
                 if (!m_renderer.beginAttachmentRendering(context.frame(), shadow_reference_rendering_desc, &error))
                 {
-                    sampleLogError("Failed to begin Multi-Pass shadow comparison reference rendering: " +
-                                   attachmentErrorText(error));
+                    logAttachmentFailure("Failed to begin Multi-Pass shadow comparison reference rendering", error);
                     m_initialized = false;
                     return;
                 }
@@ -2005,8 +1949,7 @@ namespace kera
                 }
                 if (!m_renderer.endAttachmentRendering(context.frame(), &error))
                 {
-                    sampleLogError("Failed to end Multi-Pass shadow comparison reference rendering: " +
-                                   attachmentErrorText(error));
+                    logAttachmentFailure("Failed to end Multi-Pass shadow comparison reference rendering", error);
                     m_initialized = false;
                     return;
                 }
@@ -2022,22 +1965,25 @@ namespace kera
             .store_op = KERA_ATTACHMENT_STORE_OP_STORE,
             .clear_color = {0.025f, 0.035f, 0.085f, 1.0f},
         };
+
         const KeraDepthAttachmentDesc depth_attachment{
             .texture = m_attachment_resources.scene_depth,
             .load_op = KERA_ATTACHMENT_LOAD_OP_CLEAR,
             .store_op = KERA_ATTACHMENT_STORE_OP_DONT_CARE,
             .clear_depth = 1.0f,
         };
+
         const KeraAttachmentRenderingDesc rendering_desc{
             .struct_size = sizeof(KeraAttachmentRenderingDesc),
             .color_attachments = &color_attachment,
             .color_attachment_count = 1,
             .depth_attachment = &depth_attachment,
         };
+
         {
             if (!m_renderer.beginAttachmentRendering(context.frame(), rendering_desc, &error))
             {
-                logAttachmentFailure("Failed to begin Multi-Pass attachment rendering: ", error);
+                logAttachmentFailure("Failed to begin Multi-Pass attachment rendering", error);
                 m_initialized = false;
                 return;
             }
@@ -2058,7 +2004,7 @@ namespace kera
 
             if (!m_renderer.endAttachmentRendering(context.frame(), &error))
             {
-                logAttachmentFailure("Failed to end Multi-Pass attachment rendering: ", error);
+                logAttachmentFailure("Failed to end Multi-Pass attachment rendering", error);
                 m_initialized = false;
                 return;
             }
@@ -2069,7 +2015,7 @@ namespace kera
             if (!m_renderer.resolveAttachmentTexture(context.frame(), m_attachment_resources.scene_msaa,
                                                      m_attachment_resources.scene, &error))
             {
-                logAttachmentFailure("Failed to resolve Multi-Pass 4x MSAA scene attachment: ", error);
+                logAttachmentFailure("Failed to resolve Multi-Pass 4x MSAA scene attachment", error);
                 m_initialized = false;
                 return;
             }
@@ -2086,24 +2032,27 @@ namespace kera
                 .store_op = KERA_ATTACHMENT_STORE_OP_STORE,
                 .clear_color = {0.025f, 0.035f, 0.085f, 1.0f},
             };
+
             const KeraDepthAttachmentDesc diagnostic_depth_attachment{
                 .texture = depth_texture,
                 .load_op = KERA_ATTACHMENT_LOAD_OP_CLEAR,
                 .store_op = KERA_ATTACHMENT_STORE_OP_DONT_CARE,
                 .clear_depth = 1.0f,
             };
+
             const KeraAttachmentRenderingDesc diagnostic_rendering_desc{
                 .struct_size = sizeof(KeraAttachmentRenderingDesc),
                 .color_attachments = &diagnostic_color_attachment,
                 .color_attachment_count = 1,
                 .depth_attachment = &diagnostic_depth_attachment,
             };
+
             if (!m_renderer.beginAttachmentRendering(context.frame(), diagnostic_rendering_desc, &error))
             {
-                sampleLogError(std::string("Failed to begin Multi-Pass ") + name +
-                               " rendering: " + attachmentErrorText(error));
+                logAttachmentFailure(std::string("Failed to begin Multi-Pass ") + name + " rendering", error);
                 return false;
             }
+
             if (m_uses_sponza)
             {
                 drawSponzaScene(context.frame(), false, mode);
@@ -2124,10 +2073,10 @@ namespace kera
                 m_renderer.bindIndexBuffer(context.frame(), m_scene_index_buffer, EIndexFormat::U_INT16);
                 m_renderer.drawIndexed(context.frame(), m_scene_index_count);
             }
+
             if (!m_renderer.endAttachmentRendering(context.frame(), &error))
             {
-                sampleLogError(std::string("Failed to end Multi-Pass ") + name +
-                               " rendering: " + attachmentErrorText(error));
+                logAttachmentFailure(std::string("Failed to end Multi-Pass ") + name + " rendering", error);
                 return false;
             }
             return true;
@@ -2153,14 +2102,14 @@ namespace kera
                 m_initialized = false;
                 return;
             }
+
             if (diagnostic_is_multisampled)
             {
                 if (!m_renderer.resolveAttachmentTexture(context.frame(),
                                                          m_attachment_resources.shadow_comparison_active_scene_msaa,
                                                          m_attachment_resources.shadow_comparison_active_scene, &error))
                 {
-                    sampleLogError("Failed to resolve Multi-Pass shadow comparison active view: " +
-                                   attachmentErrorText(error));
+                    logAttachmentFailure("Failed to resolve Multi-Pass shadow comparison active view", error);
                     m_initialized = false;
                     return;
                 }
@@ -2180,14 +2129,14 @@ namespace kera
                 m_initialized = false;
                 return;
             }
+
             if (diagnostic_is_multisampled)
             {
                 if (!m_renderer.resolveAttachmentTexture(context.frame(),
                                                          m_attachment_resources.shadow_comparison_scene_msaa,
                                                          m_attachment_resources.msaa_reference_scene, &error))
                 {
-                    sampleLogError("Failed to resolve Multi-Pass shadow comparison reference: " +
-                                   attachmentErrorText(error));
+                    logAttachmentFailure("Failed to resolve Multi-Pass shadow comparison reference", error);
                     m_initialized = false;
                     return;
                 }
@@ -2267,6 +2216,7 @@ namespace kera
                 m_renderer.destroyBuffer(uniform_buffer);
             }
         }
+
         m_sponza_shadow_uniform_buffers.clear();
         for (BufferHandle uniform_buffer : m_sponza_shadow_diagnostic_uniform_buffers)
         {
@@ -2275,6 +2225,7 @@ namespace kera
                 m_renderer.destroyBuffer(uniform_buffer);
             }
         }
+
         m_sponza_shadow_diagnostic_uniform_buffers.clear();
         for (BufferHandle uniform_buffer : m_sponza_scene_uniform_buffers)
         {
@@ -2283,6 +2234,7 @@ namespace kera
                 m_renderer.destroyBuffer(uniform_buffer);
             }
         }
+
         m_sponza_scene_uniform_buffers.clear();
         if (m_sponza_scene.draw_items)
         {
@@ -2303,111 +2255,133 @@ namespace kera
             m_renderer.destroySampler(m_shadow_inset_sampler);
             m_shadow_inset_sampler = {};
         }
+
         if (m_scene_sampler.isValid())
         {
             m_renderer.destroySampler(m_scene_sampler);
             m_scene_sampler = {};
         }
+
         if (m_sponza_shadow_double_sided_pipeline.isValid())
         {
             m_renderer.destroyGraphicsPipeline(m_sponza_shadow_double_sided_pipeline);
             m_sponza_shadow_double_sided_pipeline = {};
         }
+
         if (m_sponza_shadow_pipeline.isValid())
         {
             m_renderer.destroyGraphicsPipeline(m_sponza_shadow_pipeline);
             m_sponza_shadow_pipeline = {};
         }
+
         if (m_shadow_comparison_pipeline.isValid())
         {
             m_renderer.destroyGraphicsPipeline(m_shadow_comparison_pipeline);
             m_shadow_comparison_pipeline = {};
         }
+
         if (m_msaa_comparison_pipeline.isValid())
         {
             m_renderer.destroyGraphicsPipeline(m_msaa_comparison_pipeline);
             m_msaa_comparison_pipeline = {};
         }
+
         if (m_shadow_inset_pipeline.isValid())
         {
             m_renderer.destroyGraphicsPipeline(m_shadow_inset_pipeline);
             m_shadow_inset_pipeline = {};
         }
+
         if (m_shadow_preview_pipeline.isValid())
         {
             m_renderer.destroyGraphicsPipeline(m_shadow_preview_pipeline);
             m_shadow_preview_pipeline = {};
         }
+
         if (m_composite_pipeline.isValid())
         {
             m_renderer.destroyGraphicsPipeline(m_composite_pipeline);
             m_composite_pipeline = {};
         }
+
         if (m_shadow_pipeline.isValid())
         {
             m_renderer.destroyGraphicsPipeline(m_shadow_pipeline);
             m_shadow_pipeline = {};
         }
+
         if (m_fullscreen_index_buffer.isValid())
         {
             m_renderer.destroyBuffer(m_fullscreen_index_buffer);
             m_fullscreen_index_buffer = {};
         }
+
         if (m_fullscreen_vertex_buffer.isValid())
         {
             m_renderer.destroyBuffer(m_fullscreen_vertex_buffer);
             m_fullscreen_vertex_buffer = {};
         }
+
         if (m_scene_index_buffer.isValid())
         {
             m_renderer.destroyBuffer(m_scene_index_buffer);
             m_scene_index_buffer = {};
         }
+
         if (m_scene_vertex_buffer.isValid())
         {
             m_renderer.destroyBuffer(m_scene_vertex_buffer);
             m_scene_vertex_buffer = {};
         }
+
         if (m_sponza_shadow_shader_program.isValid())
         {
             m_renderer.destroyShaderProgram(m_sponza_shadow_shader_program);
             m_sponza_shadow_shader_program = {};
         }
+
         if (m_sponza_scene_shader_program.isValid())
         {
             m_renderer.destroyShaderProgram(m_sponza_scene_shader_program);
             m_sponza_scene_shader_program = {};
         }
+
         if (m_shadow_comparison_shader_program.isValid())
         {
             m_renderer.destroyShaderProgram(m_shadow_comparison_shader_program);
             m_shadow_comparison_shader_program = {};
         }
+
         if (m_msaa_comparison_shader_program.isValid())
         {
             m_renderer.destroyShaderProgram(m_msaa_comparison_shader_program);
             m_msaa_comparison_shader_program = {};
         }
+
         if (m_shadow_inset_shader_program.isValid())
         {
             m_renderer.destroyShaderProgram(m_shadow_inset_shader_program);
             m_shadow_inset_shader_program = {};
         }
+
         if (m_shadow_preview_shader_program.isValid())
         {
             m_renderer.destroyShaderProgram(m_shadow_preview_shader_program);
             m_shadow_preview_shader_program = {};
         }
+
         if (m_composite_shader_program.isValid())
         {
             m_renderer.destroyShaderProgram(m_composite_shader_program);
             m_composite_shader_program = {};
         }
+
         if (m_shadow_shader_program.isValid())
         {
             m_renderer.destroyShaderProgram(m_shadow_shader_program);
             m_shadow_shader_program = {};
         }
+
         if (m_scene_shader_program.isValid())
         {
             m_renderer.destroyShaderProgram(m_scene_shader_program);
