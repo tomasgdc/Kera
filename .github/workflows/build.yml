@@ -105,10 +105,11 @@ jobs:
         run: |
           cmake --preset windows-release-static
 
-      - name: Build GoogleTest unit binary
+      - name: Build unit tests and samples
         shell: powershell
         run: |
           cmake --build --preset windows-release-static --target kera_unit_tests --config Release -- /m:1
+          cmake --build --preset windows-release-static --target kera_samples --config Release -- /m:1
 
       - name: Run quick validation
         shell: powershell

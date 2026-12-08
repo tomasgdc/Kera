@@ -16,6 +16,9 @@
 *.slang -filter text diff
 *.md    -filter text diff
 
+# Preserve audited glTF asset hashes on Windows checkouts.
+samples/assets/gltf/Sponza/glTF/*.gltf text eol=lf
+
 #Images
 *.jpg filter=lfs diff=lfs merge=lfs -text
 *.png filter=lfs diff=lfs merge=lfs -text
