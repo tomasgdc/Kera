@@ -347,6 +347,26 @@ extern "C"
         uint64_t frame_index;
     } KeraRendererStats;
 
+    typedef struct KeraGpuTimingSample
+    {
+        uint32_t scope_id;
+        double milliseconds;
+    } KeraGpuTimingSample;
+
+    typedef struct KeraGpuTimingFrame
+    {
+        uint64_t frame_index;
+        const KeraGpuTimingSample* samples;
+        size_t sample_count;
+    } KeraGpuTimingFrame;
+
+    typedef struct KeraGpuTimingFrameList
+    {
+        const KeraGpuTimingFrame* frames;
+        size_t frame_count;
+        void* private_data;
+    } KeraGpuTimingFrameList;
+
     typedef struct KeraRendererError
     {
         KeraStringView message;
@@ -662,6 +682,11 @@ extern "C"
                                           KeraTextureHandle destination, KeraAttachmentError* error);
         int (*load_gltf_scene)(KeraRenderer* renderer, const KeraGltfLoadDesc* desc, KeraGltfLoadedScene* out_scene);
         void (*destroy_gltf_scene)(KeraRenderer* renderer, KeraGltfLoadedScene* scene);
+        int (*supports_gpu_timing)(const KeraRenderer* renderer);
+        int (*begin_gpu_timing_scope)(KeraRenderer* renderer, KeraFrameHandle frame, uint32_t scope_id);
+        int (*end_gpu_timing_scope)(KeraRenderer* renderer, KeraFrameHandle frame, uint32_t scope_id);
+        int (*take_completed_gpu_timings)(KeraRenderer* renderer, KeraGpuTimingFrameList* out_timings);
+        void (*destroy_gpu_timings)(KeraRenderer* renderer, KeraGpuTimingFrameList* timings);
     } KeraRendererApiV1;
 
 #define KERA_RENDERER_API_V1_SIZE_THROUGH(member) \

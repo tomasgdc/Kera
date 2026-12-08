@@ -754,6 +754,44 @@ namespace kera
             if (isValid()) m_api->destroy_ibl_environment(m_renderer, &env);
         }
 
+        bool supportsGpuTiming() const noexcept
+        {
+            return isValid() && KERA_RENDERER_API_HAS_MEMBER(m_api, supports_gpu_timing) &&
+                   KERA_RENDERER_API_HAS_MEMBER(m_api, begin_gpu_timing_scope) &&
+                   KERA_RENDERER_API_HAS_MEMBER(m_api, end_gpu_timing_scope) &&
+                   KERA_RENDERER_API_HAS_MEMBER(m_api, take_completed_gpu_timings) &&
+                   KERA_RENDERER_API_HAS_MEMBER(m_api, destroy_gpu_timings) &&
+                   m_api->supports_gpu_timing(m_renderer) != 0;
+        }
+
+        bool beginGpuTimingScope(KeraFrameHandle frame, uint32_t scope_id) noexcept
+        {
+            return supportsGpuTiming() && m_api->begin_gpu_timing_scope(m_renderer, frame, scope_id) != 0;
+        }
+
+        bool endGpuTimingScope(KeraFrameHandle frame, uint32_t scope_id) noexcept
+        {
+            return supportsGpuTiming() && m_api->end_gpu_timing_scope(m_renderer, frame, scope_id) != 0;
+        }
+
+        bool takeCompletedGpuTimings(KeraGpuTimingFrameList& out_timings) noexcept
+        {
+            out_timings = {};
+            return supportsGpuTiming() && m_api->take_completed_gpu_timings(m_renderer, &out_timings) != 0;
+        }
+
+        void destroyGpuTimings(KeraGpuTimingFrameList& timings) noexcept
+        {
+            if (isValid() && KERA_RENDERER_API_HAS_MEMBER(m_api, destroy_gpu_timings))
+            {
+                m_api->destroy_gpu_timings(m_renderer, &timings);
+            }
+            else
+            {
+                timings = {};
+            }
+        }
+
     private:
         static void setAttachmentUnavailableError(KeraAttachmentError* error) noexcept
         {

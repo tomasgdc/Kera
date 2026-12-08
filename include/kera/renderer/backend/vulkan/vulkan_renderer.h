@@ -12,6 +12,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -281,10 +282,15 @@ namespace kera
 
     struct VulkanFrameSyncResource
     {
+        static constexpr uint32_t kMaxGpuTimingScopes = 64;
+        static constexpr uint32_t kGpuTimingQueryCount = kMaxGpuTimingScopes * 2;
+
         VkSemaphore m_image_available_semaphore = VK_NULL_HANDLE;
         VkSemaphore m_render_finished_semaphore = VK_NULL_HANDLE;
         VkQueryPool m_gpu_timing_query_pool = VK_NULL_HANDLE;
         uint64_t m_timeline_value = 0;
+        uint64_t m_gpu_timing_frame_index = 0;
+        std::array<uint8_t, kMaxGpuTimingScopes> m_gpu_timing_scope_state{};
         VulkanFrameResourceUse m_resource_use;
     };
 
@@ -351,6 +357,10 @@ namespace kera
         }
         Extent2D getDrawableExtent() const override;
         RendererStats getStats() const override;
+        bool supportsGpuTiming() const override;
+        RendererResult<void> beginGpuTimingScope(FrameHandle frame, uint32_t scope_id) override;
+        RendererResult<void> endGpuTimingScope(FrameHandle frame, uint32_t scope_id) override;
+        RendererResult<std::vector<GpuTimingFrame>> takeCompletedGpuTimings() override;
         bool resize(Extent2D new_extent) override;
         bool initializeUi() override;
         void shutdownUi() override;
@@ -510,6 +520,8 @@ namespace kera
         bool createSyncObjects();
         bool createDescriptorPool();
         void destroyDescriptorPool();
+        RendererResult<void> writeGpuTimingTimestamp(FrameHandle frame, uint32_t scope_id, bool end_scope);
+        void collectGpuTimingResults(uint32_t sync_index);
         bool flushUploads();
         void discardPendingUploads();
 
@@ -530,10 +542,14 @@ namespace kera
         std::vector<VulkanDeferredDeletion> m_deferred_deletions;
         VulkanUploadContext m_upload_context;
         std::vector<VulkanTestAttachmentCapture> m_test_attachment_captures;
+        static constexpr std::size_t kMaxCompletedGpuTimingFrames = 64;
+        std::vector<GpuTimingFrame> m_completed_gpu_timing_frames;
         std::vector<FrameHandle> m_active_frame_handles;
         VkSemaphore m_frame_timeline_semaphore = VK_NULL_HANDLE;
         uint64_t m_next_frame_timeline_value = 1;
         uint32_t m_current_frame_sync_index = 0;
+        double m_gpu_timestamp_period_ns = 0.0;
+        uint32_t m_gpu_timestamp_valid_bits = 0;
         VkPipelineCache m_pipeline_cache = VK_NULL_HANDLE;
         std::vector<VulkanDescriptorPoolResource> m_descriptor_pools;
 

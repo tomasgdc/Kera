@@ -80,6 +80,18 @@ namespace kera
         std::vector<uint8_t> bytes;
     };
 
+    struct GpuTimingSample
+    {
+        uint32_t scope_id = 0;
+        double milliseconds = 0.0;
+    };
+
+    struct GpuTimingFrame
+    {
+        uint64_t frame_index = 0;
+        std::vector<GpuTimingSample> samples;
+    };
+
     class IRenderer
     {
     public:
@@ -215,6 +227,25 @@ namespace kera
         {
             return RendererResult<TestAttachmentCapture>::failure(
                 ERendererErrorCode::UNSUPPORTED, "Attachment capture is not supported by this renderer.");
+        }
+        virtual bool supportsGpuTiming() const
+        {
+            return false;
+        }
+        virtual RendererResult<void> beginGpuTimingScope(FrameHandle, uint32_t)
+        {
+            return RendererResult<void>::failure(ERendererErrorCode::UNSUPPORTED,
+                                                 "GPU timing is not supported by this renderer.");
+        }
+        virtual RendererResult<void> endGpuTimingScope(FrameHandle, uint32_t)
+        {
+            return RendererResult<void>::failure(ERendererErrorCode::UNSUPPORTED,
+                                                 "GPU timing is not supported by this renderer.");
+        }
+        virtual RendererResult<std::vector<GpuTimingFrame>> takeCompletedGpuTimings()
+        {
+            return RendererResult<std::vector<GpuTimingFrame>>::failure(
+                ERendererErrorCode::UNSUPPORTED, "GPU timing is not supported by this renderer.");
         }
         virtual void bindPipeline(FrameHandle frame, GraphicsPipelineHandle pipeline) = 0;
         virtual void bindVertexBuffer(FrameHandle frame, uint32_t slot, BufferHandle buffer,

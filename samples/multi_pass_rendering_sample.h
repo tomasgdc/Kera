@@ -124,6 +124,9 @@ namespace kera
         bool destroyAttachmentResources(AttachmentResources& resources);
         bool destroyAttachmentPipelines(AttachmentPipelines& pipelines);
         bool uploadSponzaUniforms(FrameHandle frame);
+        bool beginPerformanceTimingScope(FrameHandle frame, AttachmentPassTimingScope scope);
+        bool endPerformanceTimingScope(FrameHandle frame, AttachmentPassTimingScope scope);
+        void pollPerformanceTiming();
         void drawSponzaScene(FrameHandle frame, bool shadow_pass,
                              SponzaSceneRenderMode mode = SponzaSceneRenderMode::MAIN);
         bool verifyCapture();
@@ -173,6 +176,9 @@ namespace kera
         AttachmentPlaygroundConfig m_active_config;
         AttachmentPlaygroundConfig m_requested_config;
         bool m_reconfigure_smoke = false;
+        bool m_performance_smoke = false;
+        bool m_performance_smoke_failed = false;
+        bool m_performance_smoke_reported = false;
         uint32_t m_update_count = 0;
         uint32_t m_reconfigure_smoke_stage = 0;
         bool m_config_dirty = false;

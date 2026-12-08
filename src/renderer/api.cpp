@@ -945,6 +945,91 @@ namespace
         *scene = {};
     }
 
+    struct GpuTimingStorage
+    {
+        std::vector<KeraGpuTimingFrame> frames;
+        std::vector<std::vector<KeraGpuTimingSample>> samples;
+    };
+
+    int supportsGpuTiming(const KeraRenderer* renderer)
+    {
+        return (renderer && renderer->renderer && renderer->renderer->supportsGpuTiming()) ? 1 : 0;
+    }
+
+    int beginGpuTimingScope(KeraRenderer* renderer, KeraFrameHandle frame, uint32_t scope_id)
+    {
+        if (!renderer || !renderer->renderer)
+        {
+            return 0;
+        }
+        return renderer->renderer->beginGpuTimingScope(fromKera<kera::FrameHandle>(frame), scope_id) ? 1 : 0;
+    }
+
+    int endGpuTimingScope(KeraRenderer* renderer, KeraFrameHandle frame, uint32_t scope_id)
+    {
+        if (!renderer || !renderer->renderer)
+        {
+            return 0;
+        }
+        return renderer->renderer->endGpuTimingScope(fromKera<kera::FrameHandle>(frame), scope_id) ? 1 : 0;
+    }
+
+    int takeCompletedGpuTimings(KeraRenderer* renderer, KeraGpuTimingFrameList* out_timings)
+    {
+        if (!out_timings)
+        {
+            return 0;
+        }
+        *out_timings = {};
+        if (!renderer || !renderer->renderer)
+        {
+            return 0;
+        }
+
+        kera::RendererResult<std::vector<kera::GpuTimingFrame>> result =
+            renderer->renderer->takeCompletedGpuTimings();
+        if (!result)
+        {
+            return 0;
+        }
+
+        const std::vector<kera::GpuTimingFrame>& completed = result.value();
+        if (completed.empty())
+        {
+            return 1;
+        }
+
+        std::unique_ptr<GpuTimingStorage> storage = std::make_unique<GpuTimingStorage>();
+        storage->frames.reserve(completed.size());
+        storage->samples.resize(completed.size());
+        for (size_t i = 0; i < completed.size(); ++i)
+        {
+            const kera::GpuTimingFrame& timing_frame = completed[i];
+            std::vector<KeraGpuTimingSample>& out_samples = storage->samples[i];
+            out_samples.reserve(timing_frame.samples.size());
+            for (const kera::GpuTimingSample& sample : timing_frame.samples)
+            {
+                out_samples.push_back({sample.scope_id, sample.milliseconds});
+            }
+            storage->frames.push_back({timing_frame.frame_index, out_samples.data(), out_samples.size()});
+        }
+
+        out_timings->frames = storage->frames.data();
+        out_timings->frame_count = storage->frames.size();
+        out_timings->private_data = storage.release();
+        return 1;
+    }
+
+    void destroyGpuTimings(KeraRenderer*, KeraGpuTimingFrameList* timings)
+    {
+        if (!timings)
+        {
+            return;
+        }
+        delete static_cast<GpuTimingStorage*>(timings->private_data);
+        *timings = {};
+    }
+
     int loadIblEnvironment(KeraRenderer* renderer, const KeraIblEnvironmentLoadDesc* desc,
                            KeraIblEnvironment* out_environment)
     {
@@ -1511,7 +1596,12 @@ namespace
                                   .end_attachment_rendering = endAttachmentRendering,
                                   .resolve_attachment_texture = resolveAttachmentTexture,
                                   .load_gltf_scene = loadGltfScene,
-                                  .destroy_gltf_scene = destroyGltfScene};
+                                  .destroy_gltf_scene = destroyGltfScene,
+                                  .supports_gpu_timing = supportsGpuTiming,
+                                  .begin_gpu_timing_scope = beginGpuTimingScope,
+                                  .end_gpu_timing_scope = endGpuTimingScope,
+                                  .take_completed_gpu_timings = takeCompletedGpuTimings,
+                                  .destroy_gpu_timings = destroyGpuTimings};
 
 }  // namespace
 

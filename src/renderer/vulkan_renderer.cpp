@@ -756,6 +756,157 @@ namespace kera
         return stats;
     }
 
+    bool VulkanRenderer::supportsGpuTiming() const
+    {
+        if (m_gpu_timestamp_valid_bits == 0 || m_gpu_timestamp_period_ns <= 0.0 ||
+            m_frame_sync_resources.empty())
+        {
+            return false;
+        }
+        return std::all_of(m_frame_sync_resources.begin(), m_frame_sync_resources.end(),
+                           [](const VulkanFrameSyncResource& frame_sync)
+                           { return frame_sync.m_gpu_timing_query_pool != VK_NULL_HANDLE; });
+    }
+
+    RendererResult<void> VulkanRenderer::beginGpuTimingScope(FrameHandle frame, uint32_t scope_id)
+    {
+        return writeGpuTimingTimestamp(frame, scope_id, false);
+    }
+
+    RendererResult<void> VulkanRenderer::endGpuTimingScope(FrameHandle frame, uint32_t scope_id)
+    {
+        return writeGpuTimingTimestamp(frame, scope_id, true);
+    }
+
+    RendererResult<void> VulkanRenderer::writeGpuTimingTimestamp(FrameHandle frame_handle, uint32_t scope_id,
+                                                                 bool end_scope)
+    {
+        if (!supportsGpuTiming())
+        {
+            return RendererResult<void>::failure(ERendererErrorCode::UNSUPPORTED,
+                                                 "Vulkan GPU timing is not supported on this device.");
+        }
+        VulkanFrameResource* frame = m_frames.get(frame_handle);
+        if (!frame || frame->m_sync_index >= m_frame_sync_resources.size())
+        {
+            return RendererResult<void>::failure(ERendererErrorCode::INVALID_HANDLE,
+                                                 "Invalid frame handle for GPU timing scope.");
+        }
+        if (scope_id >= VulkanFrameSyncResource::kMaxGpuTimingScopes)
+        {
+            return RendererResult<void>::failure(ERendererErrorCode::VALIDATION_FAILED,
+                                                 "GPU timing scope ID exceeds maximum supported scopes.");
+        }
+
+        VulkanFrameSyncResource& frame_sync = m_frame_sync_resources[frame->m_sync_index];
+        uint8_t& scope_state = frame_sync.m_gpu_timing_scope_state[scope_id];
+        const uint8_t required_state = end_scope ? 1u : 0u;
+        const uint8_t written_state = end_scope ? 2u : 1u;
+        if ((scope_state & written_state) != 0 || (end_scope && (scope_state & required_state) == 0))
+        {
+            return RendererResult<void>::failure(ERendererErrorCode::INVALID_STATE,
+                                                 "GPU timing scope begin/end state mismatch.");
+        }
+
+        const uint32_t query_index = scope_id * 2 + (end_scope ? 1u : 0u);
+        // Use ALL_COMMANDS_BIT on both boundaries to serialize pass timing and prevent overlapping work from
+        // skewing per-scope durations.
+        vkCmdWriteTimestamp2(frame->m_command_buffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                             frame_sync.m_gpu_timing_query_pool, query_index);
+        scope_state |= written_state;
+        return RendererResult<void>::success();
+    }
+
+    RendererResult<std::vector<GpuTimingFrame>> VulkanRenderer::takeCompletedGpuTimings()
+    {
+        if (!supportsGpuTiming())
+        {
+            return RendererResult<std::vector<GpuTimingFrame>>::failure(
+                ERendererErrorCode::UNSUPPORTED, "Vulkan GPU timing is not supported on this device.");
+        }
+        std::vector<GpuTimingFrame> frames = std::move(m_completed_gpu_timing_frames);
+        m_completed_gpu_timing_frames.clear();
+        return RendererResult<std::vector<GpuTimingFrame>>::success(std::move(frames));
+    }
+
+    void VulkanRenderer::collectGpuTimingResults(uint32_t sync_index)
+    {
+        if (!supportsGpuTiming())
+        {
+            return;
+        }
+        if (sync_index >= m_frame_sync_resources.size())
+        {
+            Logger::getInstance().error("GPU timing collection referenced an invalid frame sync slot.");
+            return;
+        }
+
+        VulkanFrameSyncResource& frame_sync = m_frame_sync_resources[sync_index];
+        if (frame_sync.m_gpu_timing_query_pool == VK_NULL_HANDLE || frame_sync.m_timeline_value == 0)
+        {
+            return;
+        }
+
+        bool has_completed_scope = false;
+        for (uint32_t scope_id = 0; scope_id < VulkanFrameSyncResource::kMaxGpuTimingScopes; ++scope_id)
+        {
+            if (frame_sync.m_gpu_timing_scope_state[scope_id] == 3u)
+            {
+                has_completed_scope = true;
+                break;
+            }
+        }
+        if (!has_completed_scope)
+        {
+            frame_sync.m_gpu_timing_scope_state.fill(0);
+            frame_sync.m_gpu_timing_frame_index = 0;
+            return;
+        }
+
+        std::array<uint64_t, VulkanFrameSyncResource::kGpuTimingQueryCount> query_results{};
+        const VkResult query_result = vkGetQueryPoolResults(
+            m_device->getVulkanDevice(), frame_sync.m_gpu_timing_query_pool, 0,
+            VulkanFrameSyncResource::kGpuTimingQueryCount, sizeof(query_results), query_results.data(),
+            sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
+        if (query_result != VK_SUCCESS)
+        {
+            Logger::getInstance().error("Failed to collect Vulkan GPU timing query pool results.");
+            frame_sync.m_gpu_timing_scope_state.fill(0);
+            frame_sync.m_gpu_timing_frame_index = 0;
+            return;
+        }
+
+        const uint64_t timestamp_mask =
+            m_gpu_timestamp_valid_bits < 64 ? ((uint64_t{1} << m_gpu_timestamp_valid_bits) - 1) : ~uint64_t{0};
+
+        GpuTimingFrame timing_frame{};
+        timing_frame.frame_index = frame_sync.m_gpu_timing_frame_index;
+        for (uint32_t scope_id = 0; scope_id < VulkanFrameSyncResource::kMaxGpuTimingScopes; ++scope_id)
+        {
+            if (frame_sync.m_gpu_timing_scope_state[scope_id] != 3u)
+            {
+                continue;
+            }
+
+            const uint32_t begin_query = scope_id * 2;
+            const uint64_t elapsed_ticks =
+                (query_results[begin_query + 1] - query_results[begin_query]) & timestamp_mask;
+            timing_frame.samples.push_back(
+                {scope_id, static_cast<double>(elapsed_ticks) * m_gpu_timestamp_period_ns / 1'000'000.0});
+        }
+
+        if (!timing_frame.samples.empty())
+        {
+            if (m_completed_gpu_timing_frames.size() >= kMaxCompletedGpuTimingFrames)
+            {
+                m_completed_gpu_timing_frames.erase(m_completed_gpu_timing_frames.begin());
+            }
+            m_completed_gpu_timing_frames.push_back(std::move(timing_frame));
+        }
+        frame_sync.m_gpu_timing_scope_state.fill(0);
+        frame_sync.m_gpu_timing_frame_index = 0;
+    }
+
     bool VulkanRenderer::initializeUi()
     {
 #ifdef KERA_HAS_IMGUI
@@ -2842,6 +2993,7 @@ namespace kera
             Logger::getInstance().error("Failed to wait for Vulkan frame timeline.");
             return {};
         }
+        collectGpuTimingResults(sync_index);
         command_buffer.markCompleted();
         clearCompletedFrameResourceUse(sync_index);
         collectDeferredDeletions();
@@ -2859,6 +3011,13 @@ namespace kera
         {
             Logger::getInstance().error("Failed to begin Vulkan command buffer.");
             return {};
+        }
+        frame_sync.m_gpu_timing_scope_state.fill(0);
+        frame_sync.m_gpu_timing_frame_index = 0;
+        if (frame_sync.m_gpu_timing_query_pool != VK_NULL_HANDLE)
+        {
+            vkCmdResetQueryPool(command_buffer.getVulkanCommandBuffer(), frame_sync.m_gpu_timing_query_pool, 0,
+                                VulkanFrameSyncResource::kGpuTimingQueryCount);
         }
 
         uint32_t image_index = 0;
@@ -3873,6 +4032,7 @@ namespace kera
         }
         command_buffer.markSubmitted();
         frame_sync.m_timeline_value = signal_timeline_value;
+        frame_sync.m_gpu_timing_frame_index = m_stats.frame_index;
         for (VulkanTestAttachmentCapture& capture : m_test_attachment_captures)
         {
             if (capture.m_timeline_value == 0 && capture.m_sync_index == sync_index)
@@ -5121,6 +5281,11 @@ namespace kera
         m_render_finished_semaphores.clear();
         for (VulkanFrameSyncResource& frame_sync : m_frame_sync_resources)
         {
+            if (frame_sync.m_gpu_timing_query_pool != VK_NULL_HANDLE)
+            {
+                vkDestroyQueryPool(vk_device, frame_sync.m_gpu_timing_query_pool, nullptr);
+                frame_sync.m_gpu_timing_query_pool = VK_NULL_HANDLE;
+            }
             if (frame_sync.m_render_finished_semaphore != VK_NULL_HANDLE)
             {
                 vkDestroySemaphore(vk_device, frame_sync.m_render_finished_semaphore, nullptr);
@@ -5132,6 +5297,8 @@ namespace kera
                 frame_sync.m_image_available_semaphore = VK_NULL_HANDLE;
             }
             frame_sync.m_timeline_value = 0;
+            frame_sync.m_gpu_timing_frame_index = 0;
+            frame_sync.m_gpu_timing_scope_state.fill(0);
         }
         if (m_frame_timeline_semaphore != VK_NULL_HANDLE)
         {
@@ -5139,6 +5306,9 @@ namespace kera
             m_frame_timeline_semaphore = VK_NULL_HANDLE;
         }
         m_frame_sync_resources.clear();
+        m_completed_gpu_timing_frames.clear();
+        m_gpu_timestamp_period_ns = 0.0;
+        m_gpu_timestamp_valid_bits = 0;
         m_images_in_flight.clear();
         m_active_frame_handles.clear();
         m_next_frame_timeline_value = 1;
@@ -5374,6 +5544,19 @@ namespace kera
             vkGetPhysicalDeviceQueueFamilyProperties(m_physical_device->getVulkanPhysicalDevice(), &queue_family_count,
                                                      queue_family_properties.data());
         }
+        m_gpu_timestamp_period_ns = m_physical_device->getProperties().limits.timestampPeriod;
+        const int graphics_queue_family = m_physical_device->getQueueFamilyIndices().graphics_family;
+        if (graphics_queue_family >= 0 && static_cast<uint32_t>(graphics_queue_family) < queue_family_count)
+        {
+            m_gpu_timestamp_valid_bits =
+                queue_family_properties[static_cast<size_t>(graphics_queue_family)].timestampValidBits;
+        }
+        if (m_gpu_timestamp_valid_bits == 0 || m_gpu_timestamp_period_ns <= 0.0)
+        {
+            m_gpu_timestamp_period_ns = 0.0;
+            m_gpu_timestamp_valid_bits = 0;
+            Logger::getInstance().warning("Vulkan graphics queue does not support GPU timestamp queries.");
+        }
 
         for (VkSemaphore& render_finished_semaphore : m_render_finished_semaphores)
         {
@@ -5387,11 +5570,36 @@ namespace kera
         for (VulkanFrameSyncResource& frame_sync : m_frame_sync_resources)
         {
             frame_sync.m_timeline_value = 0;
+            frame_sync.m_gpu_timing_frame_index = 0;
+            frame_sync.m_gpu_timing_scope_state.fill(0);
             if (vkCreateSemaphore(vk_device, &semaphore_info, nullptr, &frame_sync.m_image_available_semaphore) !=
                 VK_SUCCESS)
             {
                 destroySyncObjects();
                 return false;
+            }
+
+            if (m_gpu_timestamp_valid_bits > 0)
+            {
+                VkQueryPoolCreateInfo query_pool_info{};
+                query_pool_info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+                query_pool_info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+                query_pool_info.queryCount = VulkanFrameSyncResource::kGpuTimingQueryCount;
+                if (vkCreateQueryPool(vk_device, &query_pool_info, nullptr, &frame_sync.m_gpu_timing_query_pool) !=
+                    VK_SUCCESS)
+                {
+                    Logger::getInstance().warning("Failed to create a Vulkan GPU timing query pool.");
+                    for (VulkanFrameSyncResource& existing_sync : m_frame_sync_resources)
+                    {
+                        if (existing_sync.m_gpu_timing_query_pool != VK_NULL_HANDLE)
+                        {
+                            vkDestroyQueryPool(vk_device, existing_sync.m_gpu_timing_query_pool, nullptr);
+                            existing_sync.m_gpu_timing_query_pool = VK_NULL_HANDLE;
+                        }
+                    }
+                    m_gpu_timestamp_valid_bits = 0;
+                    m_gpu_timestamp_period_ns = 0.0;
+                }
             }
         }
 
