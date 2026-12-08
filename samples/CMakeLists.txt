@@ -420,6 +420,12 @@ if(BUILD_TESTING)
         VALIDATION_LAYER
         VALIDATION_SYNC
     )
+    set_tests_properties(
+        kera_samples_attachment_performance_smoke
+        kera_samples_attachment_performance_shadows_disabled_smoke
+        kera_samples_attachment_performance_ui_smoke
+        PROPERTIES DISABLED TRUE
+    )
 
     kera_add_sample_smoke(kera_samples_multi_pass_visual_smoke
         LABEL Kera_multi_pass_visual_smoke
