@@ -179,6 +179,15 @@ namespace kera
         bool m_performance_smoke = false;
         bool m_performance_smoke_failed = false;
         bool m_performance_smoke_reported = false;
+        bool m_gpu_timing_supported = false;
+        struct GpuTimingDisplayEntry
+        {
+            uint32_t scope_id = 0;
+            double milliseconds = 0.0;
+        };
+        uint64_t m_last_gpu_timing_frame = 0;
+        double m_last_gpu_timing_total_ms = 0.0;
+        std::vector<GpuTimingDisplayEntry> m_last_gpu_timing_samples;
         uint32_t m_update_count = 0;
         uint32_t m_reconfigure_smoke_stage = 0;
         bool m_config_dirty = false;

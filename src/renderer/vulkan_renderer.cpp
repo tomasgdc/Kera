@@ -864,16 +864,34 @@ namespace kera
         }
 
         std::array<uint64_t, VulkanFrameSyncResource::kGpuTimingQueryCount> query_results{};
-        const VkResult query_result = vkGetQueryPoolResults(
-            m_device->getVulkanDevice(), frame_sync.m_gpu_timing_query_pool, 0,
-            VulkanFrameSyncResource::kGpuTimingQueryCount, sizeof(query_results), query_results.data(),
-            sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
-        if (query_result != VK_SUCCESS)
+        uint32_t scan_scope_id = 0;
+        while (scan_scope_id < VulkanFrameSyncResource::kMaxGpuTimingScopes)
         {
-            Logger::getInstance().error("Failed to collect Vulkan GPU timing query pool results.");
-            frame_sync.m_gpu_timing_scope_state.fill(0);
-            frame_sync.m_gpu_timing_frame_index = 0;
-            return;
+            if (frame_sync.m_gpu_timing_scope_state[scan_scope_id] != 3u)
+            {
+                ++scan_scope_id;
+                continue;
+            }
+            const uint32_t run_start = scan_scope_id;
+            while (scan_scope_id < VulkanFrameSyncResource::kMaxGpuTimingScopes &&
+                   frame_sync.m_gpu_timing_scope_state[scan_scope_id] == 3u)
+            {
+                ++scan_scope_id;
+            }
+            const uint32_t run_scope_count = scan_scope_id - run_start;
+            const uint32_t first_query = run_start * 2;
+            const uint32_t query_count = run_scope_count * 2;
+            const VkResult query_result = vkGetQueryPoolResults(
+                m_device->getVulkanDevice(), frame_sync.m_gpu_timing_query_pool, first_query, query_count,
+                query_count * sizeof(uint64_t), &query_results[first_query], sizeof(uint64_t),
+                VK_QUERY_RESULT_64_BIT);
+            if (query_result != VK_SUCCESS)
+            {
+                Logger::getInstance().error("Failed to collect Vulkan GPU timing query pool results.");
+                frame_sync.m_gpu_timing_scope_state.fill(0);
+                frame_sync.m_gpu_timing_frame_index = 0;
+                return;
+            }
         }
 
         const uint64_t timestamp_mask =

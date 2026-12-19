@@ -188,7 +188,8 @@ namespace kera
     void MultiPassRenderingSample::initialize()
     {
         sampleLogInfo("Initializing " + std::string(getName()));
-        if (m_performance_smoke && !m_renderer.supportsGpuTiming())
+        m_gpu_timing_supported = m_renderer.supportsGpuTiming();
+        if (m_performance_smoke && !m_gpu_timing_supported)
         {
             sampleLogError("Attachment performance smoke requires Vulkan GPU timestamp support.");
             m_performance_smoke_failed = true;
@@ -1414,7 +1415,7 @@ namespace kera
 
     bool MultiPassRenderingSample::beginPerformanceTimingScope(FrameHandle frame, AttachmentPassTimingScope scope)
     {
-        if (!m_performance_smoke)
+        if (!m_gpu_timing_supported)
         {
             return true;
         }
@@ -1422,15 +1423,19 @@ namespace kera
         {
             return true;
         }
-        sampleLogError(std::string("Failed to begin GPU timing scope: ") +
-                       attachmentPassTimingName(static_cast<uint32_t>(scope)));
-        m_performance_smoke_failed = true;
-        return false;
+        if (m_performance_smoke)
+        {
+            sampleLogError(std::string("Failed to begin GPU timing scope: ") +
+                           attachmentPassTimingName(static_cast<uint32_t>(scope)));
+            m_performance_smoke_failed = true;
+            return false;
+        }
+        return true;
     }
 
     bool MultiPassRenderingSample::endPerformanceTimingScope(FrameHandle frame, AttachmentPassTimingScope scope)
     {
-        if (!m_performance_smoke)
+        if (!m_gpu_timing_supported)
         {
             return true;
         }
@@ -1438,15 +1443,19 @@ namespace kera
         {
             return true;
         }
-        sampleLogError(std::string("Failed to end GPU timing scope: ") +
-                       attachmentPassTimingName(static_cast<uint32_t>(scope)));
-        m_performance_smoke_failed = true;
-        return false;
+        if (m_performance_smoke)
+        {
+            sampleLogError(std::string("Failed to end GPU timing scope: ") +
+                           attachmentPassTimingName(static_cast<uint32_t>(scope)));
+            m_performance_smoke_failed = true;
+            return false;
+        }
+        return true;
     }
 
     void MultiPassRenderingSample::pollPerformanceTiming()
     {
-        if (!m_performance_smoke || m_performance_smoke_failed || m_performance_smoke_reported)
+        if (!m_gpu_timing_supported || m_performance_smoke_failed)
         {
             return;
         }
@@ -1454,8 +1463,32 @@ namespace kera
         KeraGpuTimingFrameList timing_frames{};
         if (!m_renderer.takeCompletedGpuTimings(timing_frames))
         {
-            sampleLogError("Failed to collect completed attachment GPU timings.");
-            m_performance_smoke_failed = true;
+            if (m_performance_smoke && !m_performance_smoke_reported)
+            {
+                sampleLogError("Failed to collect completed attachment GPU timings.");
+                m_performance_smoke_failed = true;
+            }
+            return;
+        }
+
+        if (timing_frames.frame_count > 0)
+        {
+            const KeraGpuTimingFrame& latest_frame = timing_frames.frames[timing_frames.frame_count - 1];
+            m_last_gpu_timing_frame = latest_frame.frame_index;
+            m_last_gpu_timing_total_ms = 0.0;
+            m_last_gpu_timing_samples.clear();
+            m_last_gpu_timing_samples.reserve(latest_frame.sample_count);
+            for (size_t sample_idx = 0; sample_idx < latest_frame.sample_count; ++sample_idx)
+            {
+                const KeraGpuTimingSample& sample = latest_frame.samples[sample_idx];
+                m_last_gpu_timing_samples.push_back({sample.scope_id, sample.milliseconds});
+                m_last_gpu_timing_total_ms += sample.milliseconds;
+            }
+        }
+
+        if (!m_performance_smoke || m_performance_smoke_reported)
+        {
+            m_renderer.destroyGpuTimings(timing_frames);
             return;
         }
 
@@ -1693,6 +1726,38 @@ namespace kera
         else if (!m_configuration_error.empty())
         {
             ImGui::TextDisabled("%s", m_configuration_error.c_str());
+        }
+
+        ImGui::Separator();
+        if (!m_gpu_timing_supported)
+        {
+            ImGui::TextDisabled("GPU Pass Timings: unavailable");
+        }
+        else if (m_last_gpu_timing_samples.empty())
+        {
+            ImGui::TextDisabled("GPU Pass Timings: collecting...");
+        }
+        else if (ImGui::CollapsingHeader("GPU Pass Timings", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            const uint32_t active_msaa = attachmentSampleCountValue(m_scene_sample_count);
+            ImGui::Text("Total: %.3f ms (frame %llu, %ux MSAA)", m_last_gpu_timing_total_ms,
+                        static_cast<unsigned long long>(m_last_gpu_timing_frame), active_msaa);
+            for (const GpuTimingDisplayEntry& entry : m_last_gpu_timing_samples)
+            {
+                if (entry.scope_id == static_cast<uint32_t>(AttachmentPassTimingScope::MAIN_SCENE))
+                {
+                    ImGui::Text("  Main scene (%ux%s): %.3f ms", active_msaa,
+                                active_msaa > 1 ? " MSAA" : "", entry.milliseconds);
+                }
+                else
+                {
+                    ImGui::Text("  %s: %.3f ms", attachmentPassTimingName(entry.scope_id), entry.milliseconds);
+                }
+            }
+            if (active_msaa == 1)
+            {
+                ImGui::TextDisabled("  Main scene resolve: skipped (1x MSAA)");
+            }
         }
 
         ImGui::End();
