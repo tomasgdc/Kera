@@ -986,8 +986,7 @@ namespace
             return 0;
         }
 
-        kera::RendererResult<std::vector<kera::GpuTimingFrame>> result =
-            renderer->renderer->takeCompletedGpuTimings();
+        kera::RendererResult<std::vector<kera::GpuTimingFrame>> result = renderer->renderer->takeCompletedGpuTimings();
         if (!result)
         {
             return 0;

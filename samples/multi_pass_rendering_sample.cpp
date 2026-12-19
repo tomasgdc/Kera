@@ -1504,10 +1504,10 @@ namespace kera
             {
                 ++expected_count;
             }
-            const bool render_shadow_comparison =
-                m_active_config.shadows_enabled && m_active_config.preview_shadow_comparison &&
-                m_attachment_resources.shadow_comparison_reference.isValid() &&
-                m_attachment_resources.shadow_comparison_active_scene.isValid();
+            const bool render_shadow_comparison = m_active_config.shadows_enabled &&
+                                                  m_active_config.preview_shadow_comparison &&
+                                                  m_attachment_resources.shadow_comparison_reference.isValid() &&
+                                                  m_attachment_resources.shadow_comparison_active_scene.isValid();
             if (render_shadow_comparison)
             {
                 expected_count += 2;
@@ -1552,9 +1552,8 @@ namespace kera
             }
             else
             {
-                sampleLogInfo("ATTACHMENT_PERFORMANCE_SMOKE verified expected_count=" +
-                              std::to_string(expected_count) + " observed_count=" +
-                              std::to_string(timing_frame.sample_count));
+                sampleLogInfo("ATTACHMENT_PERFORMANCE_SMOKE verified expected_count=" + std::to_string(expected_count) +
+                              " observed_count=" + std::to_string(timing_frame.sample_count));
             }
             m_performance_smoke_reported = true;
             m_renderer.destroyGpuTimings(timing_frames);
@@ -1746,8 +1745,8 @@ namespace kera
             {
                 if (entry.scope_id == static_cast<uint32_t>(AttachmentPassTimingScope::MAIN_SCENE))
                 {
-                    ImGui::Text("  Main scene (%ux%s): %.3f ms", active_msaa,
-                                active_msaa > 1 ? " MSAA" : "", entry.milliseconds);
+                    ImGui::Text("  Main scene (%ux%s): %.3f ms", active_msaa, active_msaa > 1 ? " MSAA" : "",
+                                entry.milliseconds);
                 }
                 else
                 {
@@ -2364,8 +2363,7 @@ namespace kera
                     m_initialized = false;
                     return;
                 }
-                if (!endPerformanceTimingScope(context.frame(),
-                                               AttachmentPassTimingScope::SHADOW_LENS_ACTIVE_RESOLVE))
+                if (!endPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::SHADOW_LENS_ACTIVE_RESOLVE))
                 {
                     m_initialized = false;
                     return;
@@ -2380,7 +2378,8 @@ namespace kera
                                                               : m_attachment_resources.msaa_reference_scene_depth;
             if (!render_diagnostic_scene(reference_color_texture, reference_depth_texture,
                                          SponzaSceneRenderMode::SHADOW_COMPARISON_REFERENCE,
-                                         AttachmentPassTimingScope::SHADOW_LENS_REFERENCE, "shadow comparison reference"))
+                                         AttachmentPassTimingScope::SHADOW_LENS_REFERENCE,
+                                         "shadow comparison reference"))
             {
                 m_initialized = false;
                 return;
@@ -2414,8 +2413,7 @@ namespace kera
         {
             if (!render_diagnostic_scene(
                     m_attachment_resources.msaa_reference_scene, m_attachment_resources.msaa_reference_scene_depth,
-                    SponzaSceneRenderMode::MSAA_REFERENCE, AttachmentPassTimingScope::MSAA_REFERENCE,
-                    "MSAA reference"))
+                    SponzaSceneRenderMode::MSAA_REFERENCE, AttachmentPassTimingScope::MSAA_REFERENCE, "MSAA reference"))
             {
                 m_initialized = false;
                 return;

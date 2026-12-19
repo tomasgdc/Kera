@@ -758,8 +758,7 @@ namespace kera
 
     bool VulkanRenderer::supportsGpuTiming() const
     {
-        if (m_gpu_timestamp_valid_bits == 0 || m_gpu_timestamp_period_ns <= 0.0 ||
-            m_frame_sync_resources.empty())
+        if (m_gpu_timestamp_valid_bits == 0 || m_gpu_timestamp_period_ns <= 0.0 || m_frame_sync_resources.empty())
         {
             return false;
         }
@@ -883,8 +882,7 @@ namespace kera
             const uint32_t query_count = run_scope_count * 2;
             const VkResult query_result = vkGetQueryPoolResults(
                 m_device->getVulkanDevice(), frame_sync.m_gpu_timing_query_pool, first_query, query_count,
-                query_count * sizeof(uint64_t), &query_results[first_query], sizeof(uint64_t),
-                VK_QUERY_RESULT_64_BIT);
+                query_count * sizeof(uint64_t), &query_results[first_query], sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
             if (query_result != VK_SUCCESS)
             {
                 Logger::getInstance().error("Failed to collect Vulkan GPU timing query pool results.");
