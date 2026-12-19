@@ -122,6 +122,16 @@ Sample indices:
 - `4`: Damaged Helmet IBL Lighting
 - `5`: Attachment Playground (Sponza), with configurable MSAA, shadows, and comparison views
 
+## Screenshots
+
+### Attachment Playground (Sponza)
+
+![Attachment Playground screenshot](screenshots/Sponza-Playground-2026-12-19%20113812.png)
+
+### Damaged Helmet IBL Lighting
+
+![Damaged Helmet IBL screenshot](screenshots/Damaged-Helmet-IBL-2026-12-19%20113956.png)
+
 ## Validation
 
 ```powershell
