@@ -155,12 +155,17 @@ jobs:
           }
           $linuxWorkspace = "/mnt/$($Matches[1].ToLowerInvariant())/$($Matches[2])"
 
-          wsl.exe --distribution Ubuntu --cd $linuxWorkspace -- bash -lc 'test -d .git && sed -i "s/\r$//" build-linux.sh generate-linux-project.sh run-linux-sample.sh && cd third_party/slang/lib/linux && ln -sfn libslang-compiler.so.0.2026.5.2 libslang.so && ln -sfn libslang-compiler.so.0.2026.5.2 libslang-compiler.so && ln -sfn libslang-rt.so.0.2026.5.2 libslang-rt.so && ln -sfn libgfx.so.0.2026.5.2 libgfx.so'
+          wsl.exe --distribution Ubuntu --cd $linuxWorkspace -- bash -c 'cd third_party/slang/lib/linux && ln -sfn libslang-compiler.so.0.2026.5.2 libslang.so && ln -sfn libslang-compiler.so.0.2026.5.2 libslang-compiler.so && ln -sfn libslang-rt.so.0.2026.5.2 libslang-rt.so && ln -sfn libgfx.so.0.2026.5.2 libgfx.so'
           if ($LASTEXITCODE -ne 0) {
-            throw 'Could not access the workspace or prepare Linux Slang library links in the WSL checkout.'
+            throw 'Could not prepare Linux Slang library links in the WSL checkout.'
           }
 
-          wsl.exe --distribution Ubuntu --cd $linuxWorkspace -- bash ./build-linux.sh
+          wsl.exe --distribution Ubuntu --cd $linuxWorkspace -- cmake --preset linux-debug
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Linux WSL CMake configure failed.'
+          }
+
+          wsl.exe --distribution Ubuntu --cd $linuxWorkspace -- cmake --build --preset linux-debug
           if ($LASTEXITCODE -ne 0) {
             throw 'Linux WSL build failed.'
           }
