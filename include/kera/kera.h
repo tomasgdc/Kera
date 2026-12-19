@@ -4,3 +4,4 @@
 #pragma once
 
 #include "kera/renderer/api.h"
+#include "kera/struct_layout.h"
