@@ -89,7 +89,7 @@ namespace kera
                 return false;
             }
 
-            outValue = value;
+            out_value = value;
             return true;
 #endif
         }
