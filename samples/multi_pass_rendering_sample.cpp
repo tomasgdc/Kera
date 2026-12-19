@@ -1591,7 +1591,7 @@ namespace kera
         ImGui::SetNextWindowPos(default_position, ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize(default_size, ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSizeConstraints(minimum_size, maximum_size);
-        ImGui::Begin("Attachment Playground###attachment-playground-v2");
+        ImGui::Begin("Attachment Playground");
 
         const ImVec2 panel_position = ImGui::GetWindowPos();
         const ImVec2 panel_size = ImGui::GetWindowSize();
