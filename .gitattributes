@@ -26,3 +26,6 @@ samples/assets/gltf/Sponza/glTF/*.gltf text eol=lf
 *.bin filter=lfs diff=lfs merge=lfs -text
 *.exr filter=lfs diff=lfs merge=lfs -text
 *.ktx filter=lfs diff=lfs merge=lfs -text
+
+# Bash helpers must use Unix line endings, including in Windows runner checkouts.
+*.sh text eol=lf

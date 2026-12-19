@@ -69,6 +69,14 @@ For a release build, pass the preset name:
 .\build-windows.ps1 -Preset windows-release
 ```
 
+On Linux or WSL, use the matching Bash helpers:
+
+```bash
+bash ./generate-linux-project.sh                 # configure linux-debug
+bash ./build-linux.sh                            # configure and build linux-debug
+bash ./build-linux.sh linux-release              # configure and build linux-release
+```
+
 The equivalent CMake commands are:
 
 ```bash
@@ -112,6 +120,8 @@ build/windows-debug/samples/Debug/kera_samples.exe --smoke-test --smoke-frames 1
 ```
 
 The performance smoke mode checks that expected pass timings are collected; it does not assert a target frame time.
+
+On Linux, launch a sample with `bash ./run-linux-sample.sh`; pass `--sample-index 3` to select another sample. The helper also accepts `--performance-smoke` on systems with a Vulkan 1.3 GPU and working swapchain presentation. In WSL, use the helpers for Linux compilation and host-side tests; the current WSL Vulkan driver may not meet Kera's renderer requirements for launching samples.
 
 Sample indices:
 

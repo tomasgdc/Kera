@@ -29,6 +29,10 @@ The Windows build workflow runs two validation lanes on the self-hosted Windows 
   `KERA_RUN_GPU_SMOKE=1`, and runs
   `ctest --test-dir build/windows-debug -C Debug -L vulkan --output-on-failure`.
 
+The workflow also runs `WSL Linux build and quick tests` on the same Windows runner. It uses the installed
+Ubuntu WSL distribution to build the Linux targets and run `ctest --test-dir build/linux-debug -L quick`.
+This lane does not launch GPU-backed samples; those remain in the Windows Vulkan smoke lane.
+
 The Vulkan smoke job expects a runner with a Vulkan runtime and validation layers. If it fails, the
 workflow uploads sample logs and visual-regression captures from
 `build/windows-debug/samples/Debug`.

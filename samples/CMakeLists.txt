@@ -144,7 +144,7 @@ if(BUILD_TESTING)
 
     add_test(NAME kera_samples_sponza_asset_layout_smoke
         COMMAND ${CMAKE_COMMAND}
-            "-DKERA_SPONZA_ASSET_DIR=$<TARGET_FILE_DIR:kera_samples>/../assets/gltf/Sponza"
+            "-DKERA_SPONZA_ASSET_DIR=${CMAKE_BINARY_DIR}/samples/assets/gltf/Sponza"
             -P "${CMAKE_SOURCE_DIR}/cmake/VerifySponzaSampleAsset.cmake"
     )
     set_tests_properties(kera_samples_sponza_asset_layout_smoke PROPERTIES

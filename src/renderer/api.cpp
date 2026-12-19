@@ -10,6 +10,7 @@
 #include "kera/renderer/test_attachment_capture.h"
 #include "kera/utilities/logger.h"
 
+#include <cstring>
 #include <memory>
 #include <new>
 #include <string>

@@ -81,4 +81,9 @@ if(KERA_SLANGC_EXECUTABLE)
     set_tests_properties(kera_slang_reflection_tests PROPERTIES
         LABELS "quick;shader;slang;reflection"
     )
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set_property(TEST kera_slang_reflection_tests PROPERTY ENVIRONMENT_MODIFICATION
+            "LD_LIBRARY_PATH=path_list_prepend:${SLANG_LIB_DIR}"
+        )
+    endif()
 endif()
