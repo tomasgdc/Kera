@@ -13,6 +13,7 @@ Kera is a rendering library built with runtime Slang reflection system for high-
 - **SDL3 integration**: Window management, input handling, and platform abstraction.
 - **Slang shaders**: Runtime Slang compilation and reflection for graphics shader programs.
 - **Reflection-driven pipelines**: C++ vertex/layout contracts are validated against Slang entry points and descriptor names.
+- **GPU timestamp timing**: Optional Vulkan timestamp scopes are exposed through the renderer API, with completed frame timings collected asynchronously when the graphics queue supports timestamps.
 - **No-exception build**: Kera targets no-exception C++ and routes diagnostics through the Kera logger facade.
 
 ## Documentation
@@ -21,13 +22,14 @@ Kera is a rendering library built with runtime Slang reflection system for high-
 - [Renderer ABI Policy](docs/RENDERER_ABI.md): installed public ABI headers and shared-build guardrails.
 - [Validation](docs/VALIDATION.md): CTest labels, Vulkan smoke tests, shader contract checks, and capture lanes.
 - [Damaged Helmet Attribution](samples/assets/gltf/DamagedHelmet/ATTRIBUTION.md): source and license note for the bundled glTF sample asset.
-- [Autum Field Puresky Attribution](samples/assets/ibl/autum_field_puresky/ATTRIBUTION.md): source and license note for the bundled exr sample asset.
+- [Autumn Field Pure Sky Attribution](samples/assets/ibl/autum_field_puresky/ATTRIBUTION.md): source and license note for the bundled EXR sample asset.
 
 ## Building
 
 ### Prerequisites
 
 - CMake 3.25 or later
+- Visual Studio 2026 with the C++ desktop development workload (Windows presets)
 - C++20 compatible compiler
 - Vulkan SDK
 - Git for submodules
@@ -47,6 +49,28 @@ git submodule update --init --recursive
 
 ### Configure And Build
 
+Generate the Visual Studio project files from PowerShell:
+
+```powershell
+.\generate-windows-project.ps1
+```
+
+Pass `-Preset windows-release` to generate the release project. This runs the matching CMake configure preset and writes the project files under `build/windows-debug` or `build/windows-release`.
+
+To configure and build the debug preset in one step:
+
+```powershell
+.\build-windows.ps1
+```
+
+For a release build, pass the preset name:
+
+```powershell
+.\build-windows.ps1 -Preset windows-release
+```
+
+The equivalent CMake commands are:
+
 ```bash
 # Configure
 cmake --preset windows-debug
@@ -62,18 +86,32 @@ listed in `CMakePresets.json`.
 
 ### Run Samples
 
-With the Visual Studio generator on Windows, the debug sample executable is:
+After building the debug preset, launch the Attachment Playground:
 
 ```powershell
-build/windows-debug/samples/Debug/kera_samples.exe
+.\run-windows-sample.ps1
 ```
 
-Useful sample arguments:
+The helper launches sample 5 by default. Pass `-SampleIndex 3` to select another sample, or `-PerformanceSmoke` to run the finite GPU timing check. The equivalent executable command is:
+
+```powershell
+build/windows-debug/samples/Debug/kera_samples.exe --sample attachment-playground
+```
+
+For help or to launch a different sample directly:
 
 ```powershell
 build/windows-debug/samples/Debug/kera_samples.exe --sample-index 3
 build/windows-debug/samples/Debug/kera_samples.exe --help
 ```
+
+The Attachment Playground (Sponza) is sample index `5`. Use A and D to switch samples and F1 to toggle the stats overlay. When the Vulkan graphics queue supports timestamp queries, the sample UI displays live GPU pass timings. To validate timing collection in a finite run:
+
+```powershell
+build/windows-debug/samples/Debug/kera_samples.exe --smoke-test --smoke-frames 10 --sample attachment-playground --attachment-performance-smoke --hide-stats-overlay --hide-sample-ui
+```
+
+The performance smoke mode checks that expected pass timings are collected; it does not assert a target frame time.
 
 Sample indices:
 
@@ -82,6 +120,17 @@ Sample indices:
 - `2`: Instanced Triangle Many Lights
 - `3`: Damaged Helmet Texture Loading
 - `4`: Damaged Helmet IBL Lighting
+- `5`: Attachment Playground (Sponza), with configurable MSAA, shadows, and comparison views
+
+## Screenshots
+
+### Attachment Playground (Sponza)
+
+![Attachment Playground screenshot](screenshots/Sponza-Playground-2026-12-19%20113812.png)
+
+### Damaged Helmet IBL Lighting
+
+![Damaged Helmet IBL screenshot](screenshots/Damaged-Helmet-IBL-2026-12-19%20113956.png)
 
 ## Validation
 
@@ -95,7 +144,7 @@ them. See [Validation](docs/VALIDATION.md) for labels, shader contract checks, s
 ## Project Structure
 
 ```text
-include/kera/          Public STL-free ABI entry headers plus private build-tree headers
+include/kera/          Public API/ABI headers and internal headers used by the build
 src/                   Source files
   core/                SDL3 platform layer
   renderer/            Vulkan renderer and renderer-owned asset helpers

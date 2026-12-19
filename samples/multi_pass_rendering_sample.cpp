@@ -179,6 +179,7 @@ namespace kera
         , m_active_config(config)
         , m_requested_config(config)
         , m_reconfigure_smoke(reconfigure_smoke)
+        , m_performance_smoke(performance_smoke)
     {
         m_sun_orbit_phase_radians = sun_orbit_phase_radians;
         m_sun_orbit_enabled = sun_orbit_enabled;
@@ -187,6 +188,12 @@ namespace kera
     void MultiPassRenderingSample::initialize()
     {
         sampleLogInfo("Initializing " + std::string(getName()));
+        m_gpu_timing_supported = m_renderer.supportsGpuTiming();
+        if (m_performance_smoke && !m_gpu_timing_supported)
+        {
+            sampleLogError("Attachment performance smoke requires Vulkan GPU timestamp support.");
+            m_performance_smoke_failed = true;
+        }
         if (!m_renderer.supportsAttachmentRendering())
         {
             sampleLogError("Attachment Playground requires core attachment-rendering support.");
@@ -1341,6 +1348,7 @@ namespace kera
 
     void MultiPassRenderingSample::update(float delta_time)
     {
+        pollPerformanceTiming();
         m_elapsed_seconds += delta_time;
         if (m_uses_sponza && m_sun_orbit_enabled)
         {
@@ -1405,6 +1413,155 @@ namespace kera
         }
     }
 
+    bool MultiPassRenderingSample::beginPerformanceTimingScope(FrameHandle frame, AttachmentPassTimingScope scope)
+    {
+        if (!m_gpu_timing_supported)
+        {
+            return true;
+        }
+        if (m_renderer.beginGpuTimingScope(frame, static_cast<uint32_t>(scope)))
+        {
+            return true;
+        }
+        if (m_performance_smoke)
+        {
+            sampleLogError(std::string("Failed to begin GPU timing scope: ") +
+                           attachmentPassTimingName(static_cast<uint32_t>(scope)));
+            m_performance_smoke_failed = true;
+            return false;
+        }
+        return true;
+    }
+
+    bool MultiPassRenderingSample::endPerformanceTimingScope(FrameHandle frame, AttachmentPassTimingScope scope)
+    {
+        if (!m_gpu_timing_supported)
+        {
+            return true;
+        }
+        if (m_renderer.endGpuTimingScope(frame, static_cast<uint32_t>(scope)))
+        {
+            return true;
+        }
+        if (m_performance_smoke)
+        {
+            sampleLogError(std::string("Failed to end GPU timing scope: ") +
+                           attachmentPassTimingName(static_cast<uint32_t>(scope)));
+            m_performance_smoke_failed = true;
+            return false;
+        }
+        return true;
+    }
+
+    void MultiPassRenderingSample::pollPerformanceTiming()
+    {
+        if (!m_gpu_timing_supported || m_performance_smoke_failed)
+        {
+            return;
+        }
+
+        KeraGpuTimingFrameList timing_frames{};
+        if (!m_renderer.takeCompletedGpuTimings(timing_frames))
+        {
+            if (m_performance_smoke && !m_performance_smoke_reported)
+            {
+                sampleLogError("Failed to collect completed attachment GPU timings.");
+                m_performance_smoke_failed = true;
+            }
+            return;
+        }
+
+        if (timing_frames.frame_count > 0)
+        {
+            const KeraGpuTimingFrame& latest_frame = timing_frames.frames[timing_frames.frame_count - 1];
+            m_last_gpu_timing_frame = latest_frame.frame_index;
+            m_last_gpu_timing_total_ms = 0.0;
+            m_last_gpu_timing_samples.clear();
+            m_last_gpu_timing_samples.reserve(latest_frame.sample_count);
+            for (size_t sample_idx = 0; sample_idx < latest_frame.sample_count; ++sample_idx)
+            {
+                const KeraGpuTimingSample& sample = latest_frame.samples[sample_idx];
+                m_last_gpu_timing_samples.push_back({sample.scope_id, sample.milliseconds});
+                m_last_gpu_timing_total_ms += sample.milliseconds;
+            }
+        }
+
+        if (!m_performance_smoke || m_performance_smoke_reported)
+        {
+            m_renderer.destroyGpuTimings(timing_frames);
+            return;
+        }
+
+        for (size_t frame_idx = 0; frame_idx < timing_frames.frame_count; ++frame_idx)
+        {
+            const KeraGpuTimingFrame& timing_frame = timing_frames.frames[frame_idx];
+            size_t expected_count = 3;
+            if (m_active_config.shadows_enabled && m_attachment_resources.shadow_comparison_reference.isValid())
+            {
+                ++expected_count;
+            }
+            if (m_scene_sample_count != KERA_ATTACHMENT_SAMPLE_COUNT_1)
+            {
+                ++expected_count;
+            }
+            const bool render_shadow_comparison = m_active_config.shadows_enabled &&
+                                                  m_active_config.preview_shadow_comparison &&
+                                                  m_attachment_resources.shadow_comparison_reference.isValid() &&
+                                                  m_attachment_resources.shadow_comparison_active_scene.isValid();
+            if (render_shadow_comparison)
+            {
+                expected_count += 2;
+                if (m_attachment_resources.shadow_comparison_active_scene_msaa.isValid())
+                {
+                    expected_count += 2;
+                }
+            }
+            else if (m_attachment_resources.msaa_reference_scene.isValid())
+            {
+                ++expected_count;
+            }
+
+            if (timing_frame.sample_count != expected_count)
+            {
+                sampleLogError("Attachment GPU timing scope count mismatch: expected " +
+                               std::to_string(expected_count) + ", observed " +
+                               std::to_string(timing_frame.sample_count) + ".");
+                m_performance_smoke_failed = true;
+                m_renderer.destroyGpuTimings(timing_frames);
+                return;
+            }
+
+            for (size_t sample_idx = 0; sample_idx < timing_frame.sample_count; ++sample_idx)
+            {
+                const KeraGpuTimingSample& timing = timing_frame.samples[sample_idx];
+                if (!std::isfinite(timing.milliseconds) || timing.milliseconds < 0.0)
+                {
+                    sampleLogError("Attachment GPU timing result is not a finite duration.");
+                    m_performance_smoke_failed = true;
+                    m_renderer.destroyGpuTimings(timing_frames);
+                    return;
+                }
+                sampleLogInfo("ATTACHMENT_GPU_TIMING frame=" + std::to_string(timing_frame.frame_index) +
+                              " scope=" + attachmentPassTimingName(timing.scope_id) +
+                              " milliseconds=" + std::to_string(timing.milliseconds));
+            }
+
+            if (!m_active_config.shadows_enabled)
+            {
+                sampleLogInfo("ATTACHMENT_PERFORMANCE_SMOKE expected_count=3 observed_count=3");
+            }
+            else
+            {
+                sampleLogInfo("ATTACHMENT_PERFORMANCE_SMOKE verified expected_count=" + std::to_string(expected_count) +
+                              " observed_count=" + std::to_string(timing_frame.sample_count));
+            }
+            m_performance_smoke_reported = true;
+            m_renderer.destroyGpuTimings(timing_frames);
+            return;
+        }
+        m_renderer.destroyGpuTimings(timing_frames);
+    }
+
     void MultiPassRenderingSample::resize(Extent2D extent)
     {
         if (extent.width == 0 || extent.height == 0 || !m_initialized)
@@ -1433,7 +1590,7 @@ namespace kera
         ImGui::SetNextWindowPos(default_position, ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize(default_size, ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSizeConstraints(minimum_size, maximum_size);
-        ImGui::Begin("Attachment Playground###attachment-playground-v2");
+        ImGui::Begin("Attachment Playground");
 
         const ImVec2 panel_position = ImGui::GetWindowPos();
         const ImVec2 panel_size = ImGui::GetWindowSize();
@@ -1570,7 +1727,46 @@ namespace kera
             ImGui::TextDisabled("%s", m_configuration_error.c_str());
         }
 
+        ImGui::Separator();
+        if (!m_gpu_timing_supported)
+        {
+            ImGui::TextDisabled("GPU Pass Timings: unavailable");
+        }
+        else if (m_last_gpu_timing_samples.empty())
+        {
+            ImGui::TextDisabled("GPU Pass Timings: collecting...");
+        }
+        else if (ImGui::CollapsingHeader("GPU Pass Timings", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            const uint32_t active_msaa = attachmentSampleCountValue(m_scene_sample_count);
+            ImGui::Text("Total: %.3f ms (frame %llu, %ux MSAA)", m_last_gpu_timing_total_ms,
+                        static_cast<unsigned long long>(m_last_gpu_timing_frame), active_msaa);
+            for (const GpuTimingDisplayEntry& entry : m_last_gpu_timing_samples)
+            {
+                if (entry.scope_id == static_cast<uint32_t>(AttachmentPassTimingScope::MAIN_SCENE))
+                {
+                    ImGui::Text("  Main scene (%ux%s): %.3f ms", active_msaa, active_msaa > 1 ? " MSAA" : "",
+                                entry.milliseconds);
+                }
+                else
+                {
+                    ImGui::Text("  %s: %.3f ms", attachmentPassTimingName(entry.scope_id), entry.milliseconds);
+                }
+            }
+            if (active_msaa == 1)
+            {
+                ImGui::TextDisabled("  Main scene resolve: skipped (1x MSAA)");
+            }
+        }
+
         ImGui::End();
+
+        if (m_performance_smoke && m_performance_smoke_reported)
+        {
+            const ImVec2 marker_min(display_size.x * 0.02f, display_size.y * 0.02f);
+            const ImVec2 marker_max(marker_min.x + 20.0f, marker_min.y + 20.0f);
+            ImGui::GetForegroundDrawList()->AddRectFilled(marker_min, marker_max, IM_COL32(0, 255, 0, 255));
+        }
 
         const bool configuration_changed = !attachmentConfigsEqual(m_active_config, m_requested_config);
         if (configuration_changed)
@@ -1887,6 +2083,11 @@ namespace kera
             .depth_attachment = &shadow_depth_attachment,
         };
         {
+            if (!beginPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::SHADOW_MAP))
+            {
+                m_initialized = false;
+                return;
+            }
             if (!m_renderer.beginAttachmentRendering(context.frame(), shadow_rendering_desc, &error))
             {
                 logAttachmentFailure("Failed to begin Multi-Pass shadow rendering", error);
@@ -1913,6 +2114,11 @@ namespace kera
                 m_initialized = false;
                 return;
             }
+            if (!endPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::SHADOW_MAP))
+            {
+                m_initialized = false;
+                return;
+            }
         }
 
         if (m_active_config.shadows_enabled && m_attachment_resources.shadow_comparison_reference.isValid())
@@ -1930,6 +2136,11 @@ namespace kera
                 .depth_attachment = &shadow_reference_depth_attachment,
             };
             {
+                if (!beginPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::SHADOW_REFERENCE))
+                {
+                    m_initialized = false;
+                    return;
+                }
                 if (!m_renderer.beginAttachmentRendering(context.frame(), shadow_reference_rendering_desc, &error))
                 {
                     logAttachmentFailure("Failed to begin Multi-Pass shadow comparison reference rendering", error);
@@ -1950,6 +2161,11 @@ namespace kera
                 if (!m_renderer.endAttachmentRendering(context.frame(), &error))
                 {
                     logAttachmentFailure("Failed to end Multi-Pass shadow comparison reference rendering", error);
+                    m_initialized = false;
+                    return;
+                }
+                if (!endPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::SHADOW_REFERENCE))
+                {
                     m_initialized = false;
                     return;
                 }
@@ -1981,6 +2197,11 @@ namespace kera
         };
 
         {
+            if (!beginPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::MAIN_SCENE))
+            {
+                m_initialized = false;
+                return;
+            }
             if (!m_renderer.beginAttachmentRendering(context.frame(), rendering_desc, &error))
             {
                 logAttachmentFailure("Failed to begin Multi-Pass attachment rendering", error);
@@ -2008,14 +2229,29 @@ namespace kera
                 m_initialized = false;
                 return;
             }
+            if (!endPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::MAIN_SCENE))
+            {
+                m_initialized = false;
+                return;
+            }
         }
 
         if (m_scene_sample_count != KERA_ATTACHMENT_SAMPLE_COUNT_1)
         {
+            if (!beginPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::MAIN_SCENE_RESOLVE))
+            {
+                m_initialized = false;
+                return;
+            }
             if (!m_renderer.resolveAttachmentTexture(context.frame(), m_attachment_resources.scene_msaa,
                                                      m_attachment_resources.scene, &error))
             {
                 logAttachmentFailure("Failed to resolve Multi-Pass 4x MSAA scene attachment", error);
+                m_initialized = false;
+                return;
+            }
+            if (!endPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::MAIN_SCENE_RESOLVE))
+            {
                 m_initialized = false;
                 return;
             }
@@ -2047,6 +2283,10 @@ namespace kera
                 .depth_attachment = &diagnostic_depth_attachment,
             };
 
+            if (!beginPerformanceTimingScope(context.frame(), timing_scope))
+            {
+                return false;
+            }
             if (!m_renderer.beginAttachmentRendering(context.frame(), diagnostic_rendering_desc, &error))
             {
                 logAttachmentFailure(std::string("Failed to begin Multi-Pass ") + name + " rendering", error);
@@ -2079,6 +2319,10 @@ namespace kera
                 logAttachmentFailure(std::string("Failed to end Multi-Pass ") + name + " rendering", error);
                 return false;
             }
+            if (!endPerformanceTimingScope(context.frame(), timing_scope))
+            {
+                return false;
+            }
             return true;
         };
 
@@ -2105,11 +2349,22 @@ namespace kera
 
             if (diagnostic_is_multisampled)
             {
+                if (!beginPerformanceTimingScope(context.frame(),
+                                                 AttachmentPassTimingScope::SHADOW_LENS_ACTIVE_RESOLVE))
+                {
+                    m_initialized = false;
+                    return;
+                }
                 if (!m_renderer.resolveAttachmentTexture(context.frame(),
                                                          m_attachment_resources.shadow_comparison_active_scene_msaa,
                                                          m_attachment_resources.shadow_comparison_active_scene, &error))
                 {
                     logAttachmentFailure("Failed to resolve Multi-Pass shadow comparison active view", error);
+                    m_initialized = false;
+                    return;
+                }
+                if (!endPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::SHADOW_LENS_ACTIVE_RESOLVE))
+                {
                     m_initialized = false;
                     return;
                 }
@@ -2132,11 +2387,23 @@ namespace kera
 
             if (diagnostic_is_multisampled)
             {
+                if (!beginPerformanceTimingScope(context.frame(),
+                                                 AttachmentPassTimingScope::SHADOW_LENS_REFERENCE_RESOLVE))
+                {
+                    m_initialized = false;
+                    return;
+                }
                 if (!m_renderer.resolveAttachmentTexture(context.frame(),
                                                          m_attachment_resources.shadow_comparison_scene_msaa,
                                                          m_attachment_resources.msaa_reference_scene, &error))
                 {
                     logAttachmentFailure("Failed to resolve Multi-Pass shadow comparison reference", error);
+                    m_initialized = false;
+                    return;
+                }
+                if (!endPerformanceTimingScope(context.frame(),
+                                               AttachmentPassTimingScope::SHADOW_LENS_REFERENCE_RESOLVE))
+                {
                     m_initialized = false;
                     return;
                 }
@@ -2154,6 +2421,11 @@ namespace kera
         }
 
         {
+            if (!beginPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::BACKBUFFER_COMPOSITE))
+            {
+                m_initialized = false;
+                return;
+            }
             context.renderToBackbuffer(
                 getClearColor(),
                 [this](FrameHandle frame)
@@ -2185,6 +2457,11 @@ namespace kera
                     m_renderer.bindDescriptorSet(frame, pipeline, descriptor_set);
                     m_renderer.drawIndexed(frame, m_fullscreen_index_count);
                 });
+            if (!endPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::BACKBUFFER_COMPOSITE))
+            {
+                m_initialized = false;
+                return;
+            }
         }
 
         if (m_capture_after_resize_frame_pending)
