@@ -30,6 +30,7 @@ add_executable(kera_unit_tests
     renderer_lifecycle_tests.cpp
     reflection_contracts_tests.cpp
     renderer_public_api_tests.cpp
+    struct_layout_tests.cpp
     gltf_loader_tests.cpp
     logger_tests.cpp
     repo_policy_tests.cpp
@@ -53,6 +54,7 @@ endfunction()
 
 kera_add_unit_test(kera_unit_renderer_lifecycle_tests "KeraRendererLifecycle.*" "quick;renderer;command_buffer")
 kera_add_unit_test(kera_unit_reflection_contracts_tests "KeraReflectionContracts.*" "quick;renderer;shader;reflection;descriptor")
+kera_add_unit_test(kera_unit_struct_layout_tests "KeraStructLayout.*" "quick;api")
 kera_add_unit_test(kera_unit_renderer_public_api_tests "KeraRendererPublicApi.*" "quick;renderer;api")
 kera_add_unit_test(kera_unit_gltf_loader_tests "KeraGltfLoader.*" "quick;renderer;gltf;texture")
 kera_add_unit_test(kera_unit_logger_tests "KeraLogger.*" "quick;logger;utilities")
