@@ -149,14 +149,15 @@ jobs:
       - name: Build Linux targets in WSL Ubuntu
         shell: powershell
         run: |
-          $linuxWorkspace = (wsl.exe --distribution Ubuntu -- wslpath -u $env:GITHUB_WORKSPACE).Trim()
-          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrEmpty($linuxWorkspace)) {
-            throw 'Could not map the GitHub workspace into WSL. Ensure Ubuntu is installed for the runner service account.'
+          $windowsWorkspace = $env:GITHUB_WORKSPACE -replace '\\', '/'
+          if ($windowsWorkspace -notmatch '^([A-Za-z]):/(.*)$') {
+            throw "Unsupported GitHub workspace path for WSL: $env:GITHUB_WORKSPACE"
           }
+          $linuxWorkspace = "/mnt/$($Matches[1].ToLowerInvariant())/$($Matches[2])"
 
-          wsl.exe --distribution Ubuntu --cd $linuxWorkspace -- bash -lc 'cd third_party/slang/lib/linux && ln -sfn libslang-compiler.so.0.2026.5.2 libslang.so && ln -sfn libslang-compiler.so.0.2026.5.2 libslang-compiler.so && ln -sfn libslang-rt.so.0.2026.5.2 libslang-rt.so && ln -sfn libgfx.so.0.2026.5.2 libgfx.so'
+          wsl.exe --distribution Ubuntu --cd $linuxWorkspace -- bash -lc 'test -d .git && cd third_party/slang/lib/linux && ln -sfn libslang-compiler.so.0.2026.5.2 libslang.so && ln -sfn libslang-compiler.so.0.2026.5.2 libslang-compiler.so && ln -sfn libslang-rt.so.0.2026.5.2 libslang-rt.so && ln -sfn libgfx.so.0.2026.5.2 libgfx.so'
           if ($LASTEXITCODE -ne 0) {
-            throw 'Could not prepare Linux Slang library links in the WSL checkout.'
+            throw 'Could not access the workspace or prepare Linux Slang library links in the WSL checkout.'
           }
 
           wsl.exe --distribution Ubuntu --cd $linuxWorkspace -- bash ./build-linux.sh
@@ -167,10 +168,11 @@ jobs:
       - name: Run Linux quick validation in WSL Ubuntu
         shell: powershell
         run: |
-          $linuxWorkspace = (wsl.exe --distribution Ubuntu -- wslpath -u $env:GITHUB_WORKSPACE).Trim()
-          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrEmpty($linuxWorkspace)) {
-            throw 'Could not map the GitHub workspace into WSL.'
+          $windowsWorkspace = $env:GITHUB_WORKSPACE -replace '\\', '/'
+          if ($windowsWorkspace -notmatch '^([A-Za-z]):/(.*)$') {
+            throw "Unsupported GitHub workspace path for WSL: $env:GITHUB_WORKSPACE"
           }
+          $linuxWorkspace = "/mnt/$($Matches[1].ToLowerInvariant())/$($Matches[2])"
 
           wsl.exe --distribution Ubuntu --cd $linuxWorkspace -- ctest --test-dir build/linux-debug -L quick --output-on-failure
           if ($LASTEXITCODE -ne 0) {
