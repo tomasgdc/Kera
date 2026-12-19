@@ -116,6 +116,67 @@ jobs:
         run: |
           ctest --test-dir build/windows-release-static -C Release -L quick --output-on-failure
 
+  linux_wsl:
+    name: WSL Linux build and quick tests
+    needs: windows_unit_tests
+    runs-on: [self-hosted, Windows]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: false
+
+      - name: Install Git LFS
+        run: git lfs install --local --force
+
+      - name: LFS Pull
+        shell: powershell
+        run: |
+          $serverUrl = '${{ github.server_url }}'
+          $repository = '${{ github.repository }}'
+          $checkOutAuthKey = 'http.' + $serverUrl + '/.extraheader'
+          $lfsBatchAuthKey = 'http.' + $serverUrl + '/' + $repository + '.git/info/lfs/objects/batch.extraheader'
+          $authHeader = git config --local --get $checkOutAuthKey
+          if ([string]::IsNullOrEmpty($authHeader)) {
+            throw 'Checkout did not configure an HTTP authorization header for Git LFS'
+          }
+          git config --local --unset-all $checkOutAuthKey
+          git config --local $lfsBatchAuthKey "$authHeader"
+          git lfs pull
+
+      - name: Build Linux targets in WSL Ubuntu
+        shell: powershell
+        run: |
+          $linuxWorkspace = (wsl.exe --distribution Ubuntu -- wslpath -u $env:GITHUB_WORKSPACE).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrEmpty($linuxWorkspace)) {
+            throw 'Could not map the GitHub workspace into WSL. Ensure Ubuntu is installed for the runner service account.'
+          }
+
+          wsl.exe --distribution Ubuntu --cd $linuxWorkspace -- bash -lc 'cd third_party/slang/lib/linux && ln -sfn libslang-compiler.so.0.2026.5.2 libslang.so && ln -sfn libslang-compiler.so.0.2026.5.2 libslang-compiler.so && ln -sfn libslang-rt.so.0.2026.5.2 libslang-rt.so && ln -sfn libgfx.so.0.2026.5.2 libgfx.so'
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Could not prepare Linux Slang library links in the WSL checkout.'
+          }
+
+          wsl.exe --distribution Ubuntu --cd $linuxWorkspace -- bash ./build-linux.sh
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Linux WSL build failed.'
+          }
+
+      - name: Run Linux quick validation in WSL Ubuntu
+        shell: powershell
+        run: |
+          $linuxWorkspace = (wsl.exe --distribution Ubuntu -- wslpath -u $env:GITHUB_WORKSPACE).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrEmpty($linuxWorkspace)) {
+            throw 'Could not map the GitHub workspace into WSL.'
+          }
+
+          wsl.exe --distribution Ubuntu --cd $linuxWorkspace -- ctest --test-dir build/linux-debug -L quick --output-on-failure
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Linux WSL quick validation failed.'
+          }
+
   windows_vulkan_smoke:
     name: Windows release shared Vulkan smoke
     needs: windows_unit_tests
