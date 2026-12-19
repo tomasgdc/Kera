@@ -18,6 +18,7 @@ Kera is a rendering library built with runtime Slang reflection system for high-
 
 ## Documentation
 
+- [Structure registration](docs/STRUCT_REGISTRATION.md) covers compile-time C++ member metadata.
 - [Renderer API](docs/RENDERER_API.md): STL-free public renderer API, Slang reflection, descriptors, and frame flow.
 - [Renderer ABI Policy](docs/RENDERER_ABI.md): installed public ABI headers and shared-build guardrails.
 - [Validation](docs/VALIDATION.md): CTest labels, Vulkan smoke tests, shader contract checks, and capture lanes.
