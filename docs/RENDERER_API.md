@@ -95,6 +95,58 @@ renderer.updateDescriptors(descriptorSet)
     .sampler("sceneSampler", sampler);
 ```
 
+## Typed buffers
+
+Use `createVertexBuffer` and `createIndexBuffer` for geometry with initial data.
+Both accept C arrays, contiguous containers with `data()` and `size()`, or a
+pointer and element count. Pass an optional debug name as the final argument,
+for example `renderer.createVertexBuffer(vertices, kera::stringView("Scene vertices"))`.
+The renderer allocates CPU-writable memory and
+uploads the data before returning. Empty input, allocation failure or upload
+failure returns an invalid buffer. Check `isValid()` before binding.
+
+```cpp
+const Vertex vertices[] = {
+    {{-0.5f, -0.5f, 0}, {1, 0, 0}},
+    {{ 0.5f, -0.5f, 0}, {0, 1, 0}},
+    {{ 0.0f,  0.5f, 0}, {0, 0, 1}},
+};
+const uint16_t indices[] = {0, 1, 2};
+auto mesh = renderer.createVertexBuffer(vertices);
+auto triangles = renderer.createIndexBuffer(indices);
+if (mesh.isValid() && triangles.isValid())
+{
+    renderer.bindVertexBuffer(frame, 0, mesh);
+    renderer.bindIndexBuffer(frame, triangles);
+    renderer.drawIndexed(frame, triangles.count);
+}
+```
+
+Indices must be `uint16_t` or `uint32_t`. Binding selects the corresponding
+format. Vertex and uniform elements must be standard-layout, trivially
+copyable values. Creating a buffer does not require structure registration.
+
+```cpp
+auto camera = renderer.createUniformBuffer<Uniforms>(); // Three ring slots by default
+if (camera.isValid() && renderer.uploadUniformBuffer(camera, frame, uniforms))
+{
+    const auto slot = renderer.getUniformRingBufferSlot(camera.handle, frame);
+    const auto offset = renderer.getUniformRingBufferSlotOffset(camera.handle, slot);
+    const bool updated = renderer.updateDescriptors(descriptorSet)
+        .uniform("globalParams", camera, offset).ok();
+    // Check updated before drawing with this descriptor set.
+}
+```
+
+Pass a slot count to `createUniformBuffer<Uniforms>(slotCount)` to override
+the default. For uniform buffers, `count` is the number of ring slots.
+Uploads and descriptor ranges use `sizeof(Uniforms)`.
+
+Typed handles follow the same lifetime rules as raw handles. Release each
+successful allocation once with `renderer.destroyBuffer(buffer)` when finished,
+including on partial initialization failure. Copies refer to the same allocation.
+Use `.handle` for APIs that accept only raw handles.
+
 ## Resources And Frames
 
 The public API covers the sample path:
