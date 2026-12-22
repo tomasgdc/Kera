@@ -23,12 +23,6 @@ namespace kera
             glm::vec3 color;
         };
 
-        struct Uniforms
-        {
-            glm::mat4 projection;
-            glm::mat4 view;
-        };
-
         struct BasicInstanceData
         {
             glm::mat4 model_matrix;
@@ -42,15 +36,10 @@ namespace kera
             constexpr const char* kGlobalParams = "globalParams";
         }  // namespace instancedTriangleShader
 
-        constexpr uint32_t kUniformRingSlots = 3;
     }  // namespace
 
     InstancedTriangleSample::InstancedTriangleSample(Renderer& renderer)
-        : Sample("Instanced Triangle")
-        , m_renderer(renderer)
-        , m_index_count(0)
-        , m_instance_count(0)
-        , m_rotation_angle(0.0f)
+        : Sample("Instanced Triangle"), m_renderer(renderer), m_instance_count(0), m_rotation_angle(0.0f)
     {
     }
 
@@ -101,31 +90,10 @@ namespace kera
         };
 
         std::vector<uint16_t> indices = {0, 1, 2};
-        m_index_count = static_cast<uint32_t>(indices.size());
-
-        m_vertex_buffer = m_renderer.createBuffer({
-            .size = vertices.size() * sizeof(Vertex),
-            .usage = EBufferUsageKind::VERTEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-        });
-
-        if (!m_vertex_buffer.isValid() ||
-            !m_renderer.uploadBuffer(m_vertex_buffer, vertices.data(), vertices.size() * sizeof(Vertex)))
-        {
-            return false;
-        }
-
-        m_index_buffer = m_renderer.createBuffer({
-            .size = indices.size() * sizeof(uint16_t),
-            .usage = EBufferUsageKind::INDEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-        });
-
-        if (!m_index_buffer.isValid() ||
-            !m_renderer.uploadBuffer(m_index_buffer, indices.data(), indices.size() * sizeof(uint16_t)))
-        {
-            return false;
-        }
+        m_vertex_buffer = m_renderer.createVertexBuffer(vertices).handle;
+        if (!m_vertex_buffer.isValid()) return false;
+        m_index_buffer = m_renderer.createIndexBuffer(indices);
+        if (!m_index_buffer.isValid()) return false;
 
         m_instance_count = 50;
         std::vector<BasicInstanceData> instance_data(m_instance_count);
@@ -137,19 +105,9 @@ namespace kera
             instance_data[i].model_matrix = glm::translate(glm::mat4(1.0f), glm::vec3(x, y, z));
         }
 
-        m_instance_buffer = m_renderer.createBuffer({
-            .size = m_instance_count * sizeof(BasicInstanceData),
-            .usage = EBufferUsageKind::VERTEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-        });
-
-        if (!m_instance_buffer.isValid() || !m_renderer.uploadBuffer(m_instance_buffer, instance_data.data(),
-                                                                     instance_data.size() * sizeof(BasicInstanceData)))
-        {
-            return false;
-        }
-
-        m_uniform_buffer = m_renderer.createUniformRingBuffer(sizeof(Uniforms), kUniformRingSlots);
+        m_instance_buffer = m_renderer.createVertexBuffer(instance_data).handle;
+        if (!m_instance_buffer.isValid()) return false;
+        m_uniform_buffer = m_renderer.createUniformBuffer<Uniforms>();
 
         return m_uniform_buffer.isValid();
     }
@@ -177,7 +135,7 @@ namespace kera
             return false;
         }
 
-        KeraUniformRingBufferInfo ring_info = m_renderer.getUniformRingBufferInfo(m_uniform_buffer);
+        KeraUniformRingBufferInfo ring_info = m_renderer.getUniformRingBufferInfo(m_uniform_buffer.handle);
 
         m_uniform_descriptor_sets.clear();
         m_uniform_descriptor_sets.reserve(ring_info.slot_count);
@@ -190,9 +148,9 @@ namespace kera
                 return false;
             }
 
-            const std::size_t uniform_offset = m_renderer.getUniformRingBufferSlotOffset(m_uniform_buffer, slot);
+            const std::size_t uniform_offset = m_renderer.getUniformRingBufferSlotOffset(m_uniform_buffer.handle, slot);
             if (!m_renderer.updateDescriptors(descriptor_set)
-                     .uniform<Uniforms>(instancedTriangleShader::kGlobalParams, m_uniform_buffer, uniform_offset)
+                     .uniform(instancedTriangleShader::kGlobalParams, m_uniform_buffer, uniform_offset)
                      .ok())
             {
                 return false;
@@ -261,19 +219,19 @@ namespace kera
                     glm::lookAt(glm::vec3(0.0f, 0.0f, -7.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
                 uniforms.projection = glm::perspective(glm::radians(45.0f), 16.0f / 9.0f, 0.1f, 100.0f) *
                                       glm::scale(glm::mat4(1.0f), glm::vec3(1.0f + time_factor, 1.0f, 1.0f));
-                if (!m_renderer.uploadUniformRingBuffer(m_uniform_buffer, frame, &uniforms, sizeof(Uniforms)))
+                if (!m_renderer.uploadUniformBuffer(m_uniform_buffer, frame, uniforms))
                 {
                     sampleLogError("Failed to upload instanced triangle uniforms.");
                     return;
                 }
 
-                uint32_t uniform_buffer_slot = m_renderer.getUniformRingBufferSlot(m_uniform_buffer, frame);
+                uint32_t uniform_buffer_slot = m_renderer.getUniformRingBufferSlot(m_uniform_buffer.handle, frame);
                 const std::size_t uniform_offset =
-                    m_renderer.getUniformRingBufferSlotOffset(m_uniform_buffer, uniform_buffer_slot);
+                    m_renderer.getUniformRingBufferSlotOffset(m_uniform_buffer.handle, uniform_buffer_slot);
 
                 DescriptorSetHandle uniform_descriptor_set = m_uniform_descriptor_sets[uniform_buffer_slot];
                 if (!m_renderer.updateDescriptors(uniform_descriptor_set)
-                         .uniform<Uniforms>(instancedTriangleShader::kGlobalParams, m_uniform_buffer, uniform_offset)
+                         .uniform(instancedTriangleShader::kGlobalParams, m_uniform_buffer, uniform_offset)
                          .ok())
                 {
                     sampleLogError("Failed to update instanced triangle uniform descriptor.");
@@ -283,9 +241,9 @@ namespace kera
                 m_renderer.bindPipeline(frame, m_pipeline);
                 m_renderer.bindVertexBuffer(frame, 0, m_vertex_buffer);
                 m_renderer.bindVertexBuffer(frame, 1, m_instance_buffer);
-                m_renderer.bindIndexBuffer(frame, m_index_buffer, EIndexFormat::U_INT16);
+                m_renderer.bindIndexBuffer(frame, m_index_buffer);
                 m_renderer.bindDescriptorSet(frame, m_pipeline, uniform_descriptor_set);
-                m_renderer.drawIndexed(frame, m_index_count, m_instance_count);
+                m_renderer.drawIndexed(frame, m_index_buffer.count, m_instance_count);
             });
     }
 

@@ -16,20 +16,6 @@ namespace kera
 {
     namespace
     {
-        struct HelmetUniforms
-        {
-            glm::mat4 model;
-            glm::mat4 view;
-            glm::mat4 projection;
-            glm::vec4 camera_position;
-            glm::vec4 light_direction_ambient;
-            glm::vec4 base_color_factor;
-            glm::vec4 emissive_factor_normal_scale;
-            glm::vec4 metallic_roughness_occlusion;
-            glm::vec4 alpha_mode_cutoff_reflection_exposure;
-            glm::vec4 debug_view_gamma;
-            glm::vec4 padding2;
-        };
 
         namespace damagedHelmetShader
         {
@@ -166,7 +152,7 @@ namespace kera
             return false;
         }
 
-        m_uniform_buffer = m_renderer.createUniformRingBuffer(sizeof(HelmetUniforms), kUniformRingSlots);
+        m_uniform_buffer = m_renderer.createUniformBuffer<HelmetUniforms>(kUniformRingSlots);
         return m_uniform_buffer.isValid();
     }
 
@@ -174,26 +160,12 @@ namespace kera
     {
         const auto& vertices = fullscreenTriangleVertices();
         const auto& indices = fullscreenTriangleIndices();
-        m_fullscreen_index_count = static_cast<uint32_t>(indices.size());
-
-        m_fullscreen_vertex_buffer = m_renderer.createBuffer({
-            .size = vertices.size() * sizeof(FullscreenTriangleVertex),
-            .usage = EBufferUsageKind::VERTEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-            .debug_name = stringView("DamagedHelmet Fullscreen Vertex Buffer"),
-        });
-
-        m_fullscreen_index_buffer = m_renderer.createBuffer({
-            .size = indices.size() * sizeof(uint16_t),
-            .usage = EBufferUsageKind::INDEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-            .debug_name = stringView("DamagedHelmet Fullscreen Index Buffer"),
-        });
-
-        return m_fullscreen_vertex_buffer.isValid() && m_fullscreen_index_buffer.isValid() &&
-               m_renderer.uploadBuffer(m_fullscreen_vertex_buffer, vertices.data(),
-                                       vertices.size() * sizeof(FullscreenTriangleVertex)) &&
-               m_renderer.uploadBuffer(m_fullscreen_index_buffer, indices.data(), indices.size() * sizeof(uint16_t));
+        m_fullscreen_vertex_buffer =
+            m_renderer.createVertexBuffer(vertices, stringView("DamagedHelmet Fullscreen Vertex Buffer"));
+        if (!m_fullscreen_vertex_buffer.isValid()) return false;
+        m_fullscreen_index_buffer =
+            m_renderer.createIndexBuffer(indices, stringView("DamagedHelmet Fullscreen Index Buffer"));
+        return m_fullscreen_index_buffer.isValid();
     }
 
     bool DamagedHelmetSample::recreateRenderResources(Extent2D extent)
@@ -261,7 +233,7 @@ namespace kera
             return false;
         }
 
-        KeraUniformRingBufferInfo ring_info = m_renderer.getUniformRingBufferInfo(m_uniform_buffer);
+        KeraUniformRingBufferInfo ring_info = m_renderer.getUniformRingBufferInfo(m_uniform_buffer.handle);
 
         m_mesh_descriptor_sets.clear();
         m_mesh_descriptor_sets.reserve(ring_info.slot_count);
@@ -274,9 +246,9 @@ namespace kera
                 return false;
             }
 
-            const std::size_t uniform_offset = m_renderer.getUniformRingBufferSlotOffset(m_uniform_buffer, slot);
+            const std::size_t uniform_offset = m_renderer.getUniformRingBufferSlotOffset(m_uniform_buffer.handle, slot);
             if (!m_renderer.updateDescriptors(descriptor_set)
-                     .uniform<HelmetUniforms>(damagedHelmetShader::kHelmetParams, m_uniform_buffer, uniform_offset)
+                     .uniform(damagedHelmetShader::kHelmetParams, m_uniform_buffer, uniform_offset)
                      .sampledImage(damagedHelmetShader::kBaseColorTexture, m_model.material_textures.base_color)
                      .sampledImage(damagedHelmetShader::kMetalRoughnessTexture,
                                    m_model.material_textures.metal_roughness)
@@ -382,13 +354,13 @@ namespace kera
                 uniforms.debug_view_gamma = glm::vec4(static_cast<float>(m_debug_view), 2.2f, 1.0f / 2.2f, 0.0f);
                 uniforms.padding2 = glm::vec4(m_model.material_factors.double_sided ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 
-                if (!m_renderer.uploadUniformRingBuffer(m_uniform_buffer, frame, &uniforms, sizeof(uniforms)))
+                if (!m_renderer.uploadUniformBuffer(m_uniform_buffer, frame, uniforms))
                 {
                     sampleLogError("Failed to upload DamagedHelmet uniforms.");
                     return;
                 }
 
-                uint32_t uniform_buffer_slot = m_renderer.getUniformRingBufferSlot(m_uniform_buffer, frame);
+                uint32_t uniform_buffer_slot = m_renderer.getUniformRingBufferSlot(m_uniform_buffer.handle, frame);
 
                 m_renderer.bindPipeline(frame, m_mesh_pipeline);
                 m_renderer.bindVertexBuffer(frame, 0, m_model.vertex_buffer);
@@ -398,16 +370,16 @@ namespace kera
                 m_renderer.drawIndexed(frame, m_model.index_count);
             });
 
-        context.renderToBackbuffer(
-            getClearColor(),
-            [this](FrameHandle frame)
-            {
-                m_renderer.bindPipeline(frame, m_display_pipeline);
-                m_renderer.bindVertexBuffer(frame, 0, m_fullscreen_vertex_buffer);
-                m_renderer.bindIndexBuffer(frame, m_fullscreen_index_buffer, EIndexFormat::U_INT16);
-                m_renderer.bindDescriptorSet(frame, m_display_pipeline, m_display_descriptor_set);
-                m_renderer.drawIndexed(frame, m_fullscreen_index_count);
-            });
+        context.renderToBackbuffer(getClearColor(),
+                                   [this](FrameHandle frame)
+                                   {
+                                       m_renderer.bindPipeline(frame, m_display_pipeline);
+                                       m_renderer.bindVertexBuffer(frame, 0, m_fullscreen_vertex_buffer);
+                                       m_renderer.bindIndexBuffer(frame, m_fullscreen_index_buffer);
+                                       m_renderer.bindDescriptorSet(frame, m_display_pipeline,
+                                                                    m_display_descriptor_set);
+                                       m_renderer.drawIndexed(frame, m_fullscreen_index_buffer.count);
+                                   });
     }
 
     ClearColorValue DamagedHelmetSample::getClearColor() const

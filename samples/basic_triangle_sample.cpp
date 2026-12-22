@@ -9,17 +9,6 @@
 #include <cstddef>
 #include <vector>
 
-namespace
-{
-    struct Vertex
-    {
-        float position[3];
-        float color[3];
-    };
-}  // namespace
-
-KERA_STRUCT(Vertex, KERA_MEMBER(position), KERA_MEMBER(color));
-
 namespace kera
 {
     namespace
@@ -33,7 +22,7 @@ namespace kera
     }  // namespace
 
     BasicTriangleSample::BasicTriangleSample(Renderer& renderer)
-        : Sample("Basic Triangle"), m_renderer(renderer), m_index_count(0), m_rotation_angle(0.0f)
+        : Sample("Basic Triangle"), m_renderer(renderer), m_rotation_angle(0.0f)
     {
     }
 
@@ -77,50 +66,24 @@ namespace kera
 
     bool BasicTriangleSample::createGeometry()
     {
-        std::vector<Vertex> vertices = {
+        std::vector<TriangleVertex> vertices = {
             {{-0.5f, -0.5f, 0.0f}, {1.0f, 0.0f, 0.0f}},
             {{0.5f, -0.5f, 0.0f}, {0.0f, 1.0f, 0.0f}},
             {{0.0f, 0.5f, 0.0f}, {0.0f, 0.0f, 1.0f}},
         };
 
         std::vector<uint16_t> indices = {0, 1, 2};
-        m_index_count = static_cast<uint32_t>(indices.size());
-
-        m_vertex_buffer = m_renderer.createBuffer({
-            .size = vertices.size() * sizeof(Vertex),
-            .usage = EBufferUsageKind::VERTEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-        });
-
-        if (!m_vertex_buffer.isValid())
-        {
-            return false;
-        }
-
-        if (!m_renderer.uploadBuffer(m_vertex_buffer, vertices.data(), vertices.size() * sizeof(Vertex)))
-        {
-            return false;
-        }
-
-        m_index_buffer = m_renderer.createBuffer({
-            .size = indices.size() * sizeof(uint16_t),
-            .usage = EBufferUsageKind::INDEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-        });
-
-        if (!m_index_buffer.isValid())
-        {
-            return false;
-        }
-
-        return m_renderer.uploadBuffer(m_index_buffer, indices.data(), indices.size() * sizeof(uint16_t));
+        m_vertex_buffer = m_renderer.createVertexBuffer(vertices);
+        if (!m_vertex_buffer.isValid()) return false;
+        m_index_buffer = m_renderer.createIndexBuffer(indices);
+        return m_index_buffer.isValid();
     }
 
     bool BasicTriangleSample::createPipeline()
     {
         m_pipeline = m_renderer.createGraphicsPipeline({
             .shader_program = m_shader_program,
-            .vertex_input = vertexLayout<Vertex>(),
+            .vertex_input = vertexLayout<TriangleVertex>(),
             .topology = EPrimitiveTopologyKind::TRIANGLE_LIST,
         });
         return static_cast<bool>(m_pipeline.isValid());
@@ -148,8 +111,8 @@ namespace kera
                                    {
                                        m_renderer.bindPipeline(frame, m_pipeline);
                                        m_renderer.bindVertexBuffer(frame, 0, m_vertex_buffer);
-                                       m_renderer.bindIndexBuffer(frame, m_index_buffer, EIndexFormat::U_INT16);
-                                       m_renderer.drawIndexed(frame, m_index_count);
+                                       m_renderer.bindIndexBuffer(frame, m_index_buffer);
+                                       m_renderer.drawIndexed(frame, m_index_buffer.count);
                                    });
     }
 

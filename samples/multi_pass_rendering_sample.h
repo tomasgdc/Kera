@@ -4,6 +4,7 @@
 #pragma once
 
 #include "kera/renderer/api.h"
+#include "sample_utils.h"
 #include "samples.h"
 
 #include <array>
@@ -143,9 +144,9 @@ namespace kera
         ShaderProgramHandle m_sponza_scene_shader_program;
         ShaderProgramHandle m_sponza_shadow_shader_program;
         BufferHandle m_scene_vertex_buffer;
-        BufferHandle m_scene_index_buffer;
-        BufferHandle m_fullscreen_vertex_buffer;
-        BufferHandle m_fullscreen_index_buffer;
+        IndexBuffer<uint16_t> m_scene_index_buffer;
+        VertexBuffer<FullscreenTriangleVertex> m_fullscreen_vertex_buffer;
+        IndexBuffer<uint16_t> m_fullscreen_index_buffer;
         GltfLoadedScene m_sponza_scene{};
         std::vector<BufferHandle> m_sponza_scene_uniform_buffers;
         std::vector<BufferHandle> m_sponza_shadow_diagnostic_uniform_buffers;
@@ -163,8 +164,6 @@ namespace kera
         AttachmentPipelines m_attachment_pipelines;
         AttachmentResources m_attachment_resources;
         Extent2D m_render_extent{};
-        uint32_t m_scene_index_count = 0;
-        uint32_t m_fullscreen_index_count = 0;
         uint32_t m_non_zero_resize_count = 0;
         float m_elapsed_seconds = 0.0f;
         float m_sun_orbit_phase_radians = 0.0f;
