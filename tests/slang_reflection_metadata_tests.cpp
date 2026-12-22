@@ -49,6 +49,44 @@ namespace
     }
 }  // namespace
 
+TEST(KeraSlangReflectionMetadata, UniformFieldsUseLayoutAndPreserveUnknownTypes)
+{
+    constexpr const char* kJson = R"({
+        "parameters": [{"name":"settings", "type":{
+            "kind":"constantBuffer",
+            "elementVarLayout":{"bindings":[{"kind":"descriptorTableSlot"},{"kind":"uniform","size":128}]},
+            "elementType":{"kind":"struct","fields":[
+                {"name":"count","type":{"kind":"scalar","scalarType":"uint32"},
+                 "binding":{"kind":"uniform","offset":0,"size":4}},
+                {"name":"mode","type":{"kind":"scalar","scalarType":"int32"},
+                 "binding":{"kind":"uniform","offset":4,"size":4}},
+                {"name":"enabled","type":{"kind":"scalar","scalarType":"bool"},
+                 "binding":{"kind":"uniform","offset":8,"size":4}},
+                {"name":"weights","type":{"kind":"array","elementCount":2,
+                    "elementType":{"kind":"array","elementCount":3,"uniformStride":16,
+                        "elementType":{"kind":"scalar","scalarType":"float64"}}},
+                 "binding":{"kind":"uniform","offset":16,"size":96,"elementStride":48}},
+                {"name":"texture","type":{"kind":"resource"},"binding":{"kind":"descriptorTableSlot"}}
+            ]}
+        }}]
+    })";
+    kera::SlangReflectionMetadata metadata;
+    ASSERT_TRUE(kera::parseSlangReflectionMetadata(kJson, metadata));
+    const auto* settings = metadata.findBinding("settings");
+    ASSERT_NE(settings, nullptr);
+    EXPECT_EQ(settings->uniform_size, 128u);
+    const auto& fields = settings->uniform_members;
+    ASSERT_EQ(fields.size(), 4u);
+    EXPECT_EQ(fields[0].shader_type.scalar, kera::EShaderScalarType::UINT32);
+    EXPECT_EQ(fields[1].shader_type.scalar, kera::EShaderScalarType::INT32);
+    EXPECT_EQ(fields[2].shader_type.scalar, kera::EShaderScalarType::UNKNOWN);
+    EXPECT_EQ(fields[2].offset, 8u);
+    EXPECT_EQ(fields[3].shader_type.scalar, kera::EShaderScalarType::FLOAT64);
+    ASSERT_EQ(fields[3].dimensions.size(), 2u);
+    EXPECT_EQ(fields[3].dimensions[0], (kera::SlangUniformArrayDimension{2, 48}));
+    EXPECT_EQ(fields[3].dimensions[1], (kera::SlangUniformArrayDimension{3, 16}));
+}
+
 TEST(KeraSlangReflectionMetadata, GeneratedJsonContracts)
 {
     const char* instanced_json = getEnv("KERA_REFLECTION_INSTANCED_JSON");
@@ -66,6 +104,14 @@ TEST(KeraSlangReflectionMetadata, GeneratedJsonContracts)
     EXPECT_EQ(global_params->binding, 0u);
     EXPECT_EQ(global_params->uniform_size, 128u);
     EXPECT_EQ(global_params->type_name, "Uniforms");
+    ASSERT_EQ(global_params->uniform_members.size(), 2u);
+    const auto& projection = global_params->uniform_members[0];
+    EXPECT_EQ(projection.name, "projection");
+    EXPECT_EQ(projection.offset, 0u);
+    EXPECT_EQ(projection.size, 64u);
+    EXPECT_EQ(projection.shader_type, (kera::ShaderDataType{kera::EShaderScalarType::FLOAT32, 4, 4}));
+    EXPECT_EQ(global_params->uniform_members[1].name, "view");
+    EXPECT_EQ(global_params->uniform_members[1].offset, 64u);
 
     const kera::SlangReflectionEntryPoint* vertex_main = instanced.findEntryPoint("vertexMain");
     ASSERT_NE(vertex_main, nullptr);
@@ -96,6 +142,7 @@ TEST(KeraSlangReflectionMetadata, GeneratedJsonContracts)
     ASSERT_NE(scene_texture, nullptr);
     EXPECT_EQ(scene_texture->kind, kera::ESlangReflectionBindingKind::RESOURCE);
     EXPECT_EQ(scene_texture->binding, 1u);
+    EXPECT_TRUE(scene_texture->uniform_members.empty());
 
     const kera::SlangReflectionBinding* scene_sampler = lighting.findBinding("sceneSampler");
     ASSERT_NE(scene_sampler, nullptr);
@@ -108,6 +155,20 @@ TEST(KeraSlangReflectionMetadata, GeneratedJsonContracts)
     EXPECT_EQ(lighting_params->binding, 3u);
     EXPECT_EQ(lighting_params->uniform_size, 2064u);
     EXPECT_EQ(lighting_params->type_name, "LightingUniforms");
+    ASSERT_EQ(lighting_params->uniform_members.size(), 2u);
+    const auto& lights = lighting_params->uniform_members[1];
+    EXPECT_EQ(lights.name, "lights");
+    EXPECT_EQ(lights.type_name, "LightData");
+    EXPECT_EQ(lights.offset, 16u);
+    EXPECT_EQ(lights.size, 2048u);
+    ASSERT_EQ(lights.dimensions.size(), 1u);
+    EXPECT_EQ(lights.dimensions[0], (kera::SlangUniformArrayDimension{64, 32}));
+    ASSERT_EQ(lights.members.size(), 2u);
+    EXPECT_EQ(lights.members[0].name, "positionRadius");
+    EXPECT_EQ(lights.members[0].offset, 0u);
+    EXPECT_EQ(lights.members[1].name, "colorIntensity");
+    EXPECT_EQ(lights.members[1].offset, 16u);
+    EXPECT_EQ(lights.members[1].shader_type, (kera::ShaderDataType{kera::EShaderScalarType::FLOAT32, 1, 4}));
 
     const kera::SlangReflectionEntryPoint* lighting_fragment_main = lighting.findEntryPoint("lightingFragmentMain");
     ASSERT_NE(lighting_fragment_main, nullptr);
@@ -132,6 +193,7 @@ TEST(KeraSlangReflectionMetadata, GeneratedJsonContracts)
     const kera::SlangReflectionBinding* runtime_global_params = runtime_reflection.findBinding("globalParams");
     ASSERT_NE(runtime_global_params, nullptr);
     EXPECT_EQ(runtime_global_params->stage, kera::EShaderType::VERTEX);
+    EXPECT_EQ(runtime_global_params->uniform_members, global_params->uniform_members);
 
     std::vector<uint32_t> lighting_spirv;
     kera::SlangReflectionMetadata runtime_lighting_reflection;
@@ -149,4 +211,5 @@ TEST(KeraSlangReflectionMetadata, GeneratedJsonContracts)
         runtime_lighting_reflection.findBinding("lightingParams");
     ASSERT_NE(runtime_lighting_params, nullptr);
     EXPECT_EQ(runtime_lighting_params->stage, kera::EShaderType::FRAGMENT);
+    EXPECT_EQ(runtime_lighting_params->uniform_members, lighting_params->uniform_members);
 }
