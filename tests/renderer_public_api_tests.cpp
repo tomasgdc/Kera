@@ -35,7 +35,43 @@ namespace
         float position[3];
         float color[3];
     };
+
+    struct MixedVertex
+    {
+        float uv[2];
+        float padding[2];
+        float tint[4];
+    };
+
+    struct UnsupportedVertex
+    {
+        uint32_t id;
+    };
 }  // namespace
+
+KERA_STRUCT(PublicVertex, KERA_MEMBER(position), KERA_MEMBER(color));
+KERA_STRUCT(MixedVertex, KERA_MEMBER(tint), KERA_MEMBER(uv));
+KERA_STRUCT(UnsupportedVertex, KERA_MEMBER(id));
+
+static_assert(!kera::VertexStruct<int>);
+static_assert(!kera::VertexStruct<UnsupportedVertex>);
+static_assert(kera::vertexLayout<PublicVertex>().fields[0].format == KERA_VERTEX_FORMAT_FLOAT3);
+
+TEST(KeraRendererPublicApi, GeneratesVertexLayoutFromRegisteredFields)
+{
+    constexpr auto kLayout = kera::vertexLayout<MixedVertex>(3, KERA_VERTEX_INPUT_RATE_INSTANCE);
+    ASSERT_EQ(kLayout.binding_count, 1u);
+    EXPECT_EQ(kLayout.bindings[0].stride, sizeof(MixedVertex));
+    EXPECT_EQ(kLayout.bindings[0].binding, 3u);
+    EXPECT_EQ(kLayout.bindings[0].input_rate, KERA_VERTEX_INPUT_RATE_INSTANCE);
+    ASSERT_EQ(kLayout.field_count, 2u);
+    EXPECT_EQ(kLayout.fields[0].binding, 3u);
+    EXPECT_EQ(kLayout.fields[0].format, KERA_VERTEX_FORMAT_FLOAT4);
+    EXPECT_EQ(kLayout.fields[0].offset, offsetof(MixedVertex, tint));
+    EXPECT_STREQ(kLayout.fields[0].field_name.data, "tint");
+    EXPECT_EQ(kLayout.fields[1].format, KERA_VERTEX_FORMAT_FLOAT2);
+    EXPECT_EQ(kLayout.fields[1].offset, offsetof(MixedVertex, uv));
+}
 
 TEST(KeraRendererPublicApi, BufferDescriptorsAndFunctionTableAreAbiStable)
 {

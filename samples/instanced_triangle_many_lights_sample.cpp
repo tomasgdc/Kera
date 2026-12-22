@@ -313,12 +313,7 @@ namespace kera
             return false;
         }
 
-        const VertexInputLayout lighting_vertex_input =
-            VertexInputLayoutBuilder{}
-                .vertexBinding<FullscreenTriangleVertex>(0)
-                .field(KERA_VERTEX_FIELD(FullscreenTriangleVertex, position, 0, EVertexFormat::FLOAT2))
-                .field(KERA_VERTEX_FIELD(FullscreenTriangleVertex, uv, 0, EVertexFormat::FLOAT2))
-                .layout();
+        const VertexInputLayout lighting_vertex_input = vertexLayout<FullscreenTriangleVertex>();
 
         m_lighting_pipeline = m_renderer.createGraphicsPipeline({
             .shader_program = m_lighting_shader_program,

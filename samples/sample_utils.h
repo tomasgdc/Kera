@@ -31,3 +31,7 @@ namespace kera
     const std::array<uint16_t, 3>& fullscreenTriangleIndices();
 
 }  // namespace kera
+
+KERA_SHADER_TYPE(glm::vec2, FLOAT32, 1, 2);
+KERA_STRUCT(kera::FullscreenTriangleVertex, KERA_MEMBER(position), KERA_MEMBER(uv));
+KERA_STRUCT(kera::GltfVertex, KERA_MEMBER(position), KERA_MEMBER(normal), KERA_MEMBER(uv), KERA_MEMBER(tangent));

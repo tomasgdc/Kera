@@ -41,17 +41,34 @@ auto program = renderer.createGraphicsShaderProgram({
 });
 ```
 
-Use `VertexInputLayoutBuilder` to declare the host vertex memory layout without STL containers.
-Descriptors and shader entry points come from the Slang shader program reflection:
+### Automatic vertex layouts
+
+Register the vertex at global scope, then use `kera::vertexLayout<Vertex>()` as
+the pipeline's `vertex_input`. The default is binding zero with per-vertex input.
 
 ```cpp
-const auto vertexInput =
-    kera::VertexInputLayoutBuilder{}
-        .vertexBinding<Vertex>(0)
-        .field(KERA_VERTEX_FIELD(Vertex, position, 0, kera::VertexFormat::Float3))
-        .field(KERA_VERTEX_FIELD(Vertex, color, 0, kera::VertexFormat::Float3))
-        .layout();
+#include <kera/renderer/api.h>
+
+struct Vertex
+{
+    float position[3];
+    float color[3];
+};
+
+KERA_STRUCT(Vertex, KERA_MEMBER(position), KERA_MEMBER(color));
+
+constexpr auto vertexInput = kera::vertexLayout<Vertex>();
+constexpr auto instanceInput = kera::vertexLayout<Vertex>(1, KERA_VERTEX_INPUT_RATE_INSTANCE);
+static_assert(vertexInput.fields[0].format == KERA_VERTEX_FORMAT_FLOAT3);
+static_assert(instanceInput.bindings[0].binding == 1);
 ```
+
+`kera::VertexStruct<T>` requires 1–32 registered fields with float32 vector
+formats of two, three or four components. [Custom vector types](STRUCT_REGISTRATION.md)
+must store those components contiguously at the start of each member.
+Kera uses the actual member offsets and `sizeof(T)` for the stride, including
+padding. Omit padding fields from registration. Use `VertexInputLayoutBuilder`
+for multiple bindings, matrix inputs or parameter-qualified names.
 
 Fields are matched against reflected Slang vertex input struct field names, not shader semantic
 strings. `parameterName` is optional and only needed when two vertex entry parameters expose the
