@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -71,6 +72,99 @@ TEST(KeraRendererPublicApi, GeneratesVertexLayoutFromRegisteredFields)
     EXPECT_STREQ(kLayout.fields[0].field_name.data, "tint");
     EXPECT_EQ(kLayout.fields[1].format, KERA_VERTEX_FORMAT_FLOAT2);
     EXPECT_EQ(kLayout.fields[1].offset, offsetof(MixedVertex, uv));
+}
+
+static_assert(kera::IndexElement<uint16_t> && kera::IndexElement<uint32_t>);
+static_assert(!kera::IndexElement<int32_t> && !kera::IndexElement<uint8_t>);
+static_assert(!kera::BufferElement<float*>);
+
+TEST(KeraRendererPublicApi, TypedGeometryBuffersUploadAndCleanUpOnFailure)
+{
+    struct State
+    {
+        KeraBufferDesc desc{};
+        int allocations = 0;
+        int releases = 0;
+        bool upload = true;
+        KeraIndexFormat format{};
+    } state;
+    KeraRendererApiV1 api{};
+    api.destroy = +[](KeraRenderer*) {};
+    api.create_buffer = +[](KeraRenderer* renderer, const KeraBufferDesc* desc)
+    {
+        auto& mock = *reinterpret_cast<State*>(renderer);
+        mock.desc = *desc;
+        return KeraBufferHandle{++mock.allocations, 1};
+    };
+    api.upload_buffer = +[](KeraRenderer* renderer, KeraBufferHandle, const void* data, size_t size, size_t offset)
+    {
+        auto& mock = *reinterpret_cast<State*>(renderer);
+        EXPECT_NE(data, nullptr);
+        EXPECT_EQ(size, mock.desc.size);
+        EXPECT_EQ(offset, 0u);
+        return static_cast<int>(mock.upload);
+    };
+    api.destroy_buffer = +[](KeraRenderer* renderer, KeraBufferHandle handle)
+    {
+        auto& mock = *reinterpret_cast<State*>(renderer);
+        EXPECT_EQ(handle.index, mock.allocations);
+        ++mock.releases;
+        return 1;
+    };
+    api.bind_index_buffer = +[](KeraRenderer* renderer, KeraFrameHandle, KeraBufferHandle, KeraIndexFormat format,
+                                size_t) { reinterpret_cast<State*>(renderer)->format = format; };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&state), &api);
+    const PublicVertex vertices[3]{};
+    EXPECT_FALSE(renderer.createVertexBuffer(vertices, 0).isValid());
+    EXPECT_FALSE(renderer.createVertexBuffer(vertices, SIZE_MAX).isValid());
+    EXPECT_FALSE(renderer.createIndexBuffer<uint16_t>(nullptr, 3).isValid());
+    EXPECT_EQ(state.allocations, 0);
+
+    const auto vertex = renderer.createVertexBuffer(vertices, kera::stringView("Triangle vertices"));
+    EXPECT_STREQ(state.desc.debug_name.data, "Triangle vertices");
+    EXPECT_EQ(vertex.count, 3u);
+    EXPECT_EQ(state.desc.size, sizeof(vertices));
+    EXPECT_EQ(state.desc.usage, KERA_BUFFER_USAGE_VERTEX);
+    EXPECT_EQ(state.desc.memory_access, KERA_MEMORY_ACCESS_CPU_WRITE);
+    EXPECT_TRUE(renderer.destroyBuffer(vertex));
+    const auto small = renderer.createIndexBuffer(std::array<uint16_t, 3>{0, 1, 2}, kera::stringView("Indices"));
+    EXPECT_STREQ(state.desc.debug_name.data, "Indices");
+    renderer.bindIndexBuffer({}, small);
+    EXPECT_EQ(state.format, static_cast<KeraIndexFormat>(kera::EIndexFormat::U_INT16));
+    EXPECT_EQ(state.desc.usage, KERA_BUFFER_USAGE_INDEX);
+    EXPECT_TRUE(renderer.destroyBuffer(small));
+
+    const uint32_t data[] = {0, 1, 2};
+    const auto large = renderer.createIndexBuffer(data);
+    renderer.bindIndexBuffer({}, large);
+    EXPECT_EQ(state.format, static_cast<KeraIndexFormat>(kera::EIndexFormat::U_INT32));
+    EXPECT_TRUE(renderer.destroyBuffer(large));
+
+    state.upload = false;
+    EXPECT_FALSE(renderer.createVertexBuffer(vertices).isValid());
+    EXPECT_EQ(state.releases, 4);
+}
+
+TEST(KeraRendererPublicApi, TypedUniformBuffersUseElementSizeAndSlotCount)
+{
+    KeraRendererApiV1 api{};
+    api.destroy = +[](KeraRenderer*) {};
+    api.create_uniform_ring_buffer = +[](KeraRenderer*, size_t size, uint32_t slots)
+    {
+        EXPECT_EQ(size, sizeof(PublicVertex));
+        EXPECT_EQ(slots, 4u);
+        return KeraBufferHandle{1, 1};
+    };
+    api.upload_uniform_ring_buffer = +[](KeraRenderer*, KeraBufferHandle, KeraFrameHandle, const void*, size_t size)
+    {
+        EXPECT_EQ(size, sizeof(PublicVertex));
+        return 1;
+    };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&api), &api);
+    EXPECT_FALSE(renderer.createUniformBuffer<PublicVertex>(0).isValid());
+    const auto buffer = renderer.createUniformBuffer<PublicVertex>(4);
+    EXPECT_EQ(buffer.count, 4u);
+    EXPECT_TRUE(renderer.uploadUniformBuffer(buffer, {}, PublicVertex{}));
 }
 
 TEST(KeraRendererPublicApi, BufferDescriptorsAndFunctionTableAreAbiStable)
