@@ -4,6 +4,7 @@
 #pragma once
 
 #include "kera/renderer/abi.h"
+#include "kera/struct_layout.h"
 
 #include <cstddef>
 
@@ -99,7 +100,7 @@ namespace kera
         return {text, size};
     }
 
-    inline KeraStringView stringView(const char* text) noexcept
+    inline constexpr KeraStringView stringView(const char* text) noexcept
     {
         size_t size = 0;
         if (text)
@@ -204,9 +205,10 @@ namespace kera
 
     struct VertexInputLayout
     {
+        static constexpr size_t kMaxFields = 32;
         KeraVertexInputBindingDesc bindings[16]{};
         size_t binding_count = 0;
-        KeraVertexInputFieldDesc fields[32]{};
+        KeraVertexInputFieldDesc fields[kMaxFields]{};
         size_t field_count = 0;
 
         KeraVertexInputLayout view() const noexcept
@@ -223,8 +225,8 @@ namespace kera
     class VertexInputLayoutBuilder
     {
     public:
-        VertexInputLayoutBuilder& vertexBinding(uint32_t binding, uint32_t stride,
-                                                KeraVertexInputRate input_rate = KERA_VERTEX_INPUT_RATE_VERTEX) noexcept
+        constexpr VertexInputLayoutBuilder& vertexBinding(
+            uint32_t binding, uint32_t stride, KeraVertexInputRate input_rate = KERA_VERTEX_INPUT_RATE_VERTEX) noexcept
         {
             if (m_layout.binding_count < 16)
             {
@@ -238,16 +240,16 @@ namespace kera
         }
 
         template <typename VertexT>
-        VertexInputLayoutBuilder& vertexBinding(uint32_t binding,
-                                                KeraVertexInputRate input_rate = KERA_VERTEX_INPUT_RATE_VERTEX) noexcept
+        constexpr VertexInputLayoutBuilder& vertexBinding(
+            uint32_t binding, KeraVertexInputRate input_rate = KERA_VERTEX_INPUT_RATE_VERTEX) noexcept
         {
             return vertexBinding(binding, static_cast<uint32_t>(sizeof(VertexT)), input_rate);
         }
 
-        VertexInputLayoutBuilder& field(const char* field_name, uint32_t binding, uint32_t offset,
-                                        KeraVertexFormat format) noexcept
+        constexpr VertexInputLayoutBuilder& field(const char* field_name, uint32_t binding, uint32_t offset,
+                                                  KeraVertexFormat format) noexcept
         {
-            if (m_layout.field_count < 32)
+            if (m_layout.field_count < VertexInputLayout::kMaxFields)
             {
                 m_layout.fields[m_layout.field_count++] = {
                     {}, stringView(field_name), binding, offset, format,
@@ -259,7 +261,7 @@ namespace kera
         VertexInputLayoutBuilder& fieldIn(const char* parameter_name, const char* field_name, uint32_t binding,
                                           uint32_t offset, KeraVertexFormat format) noexcept
         {
-            if (m_layout.field_count < 32)
+            if (m_layout.field_count < VertexInputLayout::kMaxFields)
             {
                 m_layout.fields[m_layout.field_count++] = {
                     stringView(parameter_name), stringView(field_name), binding, offset, format,
@@ -268,7 +270,7 @@ namespace kera
             return *this;
         }
 
-        VertexInputLayout layout() const noexcept
+        constexpr VertexInputLayout layout() const noexcept
         {
             return m_layout;
         }
@@ -276,6 +278,38 @@ namespace kera
     private:
         VertexInputLayout m_layout{};
     };
+
+    template <typename T>
+    concept VertexStruct = RegisteredStruct<T> && sizeof(T) <= UINT32_MAX && StructTraits<T>::member_count > 0 &&
+                           StructTraits<T>::member_count <= VertexInputLayout::kMaxFields&& []
+    {
+        for (const auto& member : StructTraits<T>::members)
+        {
+            const auto type = member.shader_type;
+            if (type.scalar != EShaderScalarType::FLOAT32 || type.rows != 1 || type.columns < 2 || type.columns > 4 ||
+                member.size < type.columns * sizeof(float))
+            {
+                return false;
+            }
+        }
+        return true;
+    }();
+
+    template <VertexStruct T>
+    constexpr VertexInputLayout vertexLayout(uint32_t binding = 0,
+                                             KeraVertexInputRate input_rate = KERA_VERTEX_INPUT_RATE_VERTEX) noexcept
+    {
+        constexpr KeraVertexFormat kFormats[] = {KERA_VERTEX_FORMAT_FLOAT2, KERA_VERTEX_FORMAT_FLOAT3,
+                                                 KERA_VERTEX_FORMAT_FLOAT4};
+        VertexInputLayoutBuilder builder;
+        builder.vertexBinding<T>(binding, input_rate);
+        for (const auto& member : StructTraits<T>::members)
+        {
+            builder.field(member.name, binding, static_cast<uint32_t>(member.offset),
+                          kFormats[member.shader_type.columns - 2]);
+        }
+        return builder.layout();
+    }
 
     struct GraphicsPipelineCreateDesc
     {
