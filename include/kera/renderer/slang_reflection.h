@@ -5,6 +5,7 @@
 
 #include "kera/renderer/descriptors.h"
 #include "kera/renderer/shader.h"
+#include "kera/shader_type_traits.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -23,6 +24,27 @@ namespace kera
         SAMPLER_STATE
     };
 
+    struct SlangUniformArrayDimension
+    {
+        uint32_t count = 0;
+        std::size_t stride = 0;
+        bool operator==(const SlangUniformArrayDimension&) const = default;
+    };
+
+    struct SlangUniformMember
+    {
+        std::string name;
+        std::string type_name;
+        ShaderDataType shader_type{};
+        std::size_t offset = 0;                              // Relative to the enclosing structure.
+        std::size_t size = 0;                                // Includes all array elements.
+        std::size_t matrix_stride = 0;                       // Zero when Slang omits the stride.
+        std::vector<SlangUniformArrayDimension> dimensions;  // Outermost first.
+        std::vector<SlangUniformMember> members;
+
+        bool operator==(const SlangUniformMember&) const = default;
+    };
+
     struct SlangReflectionBinding
     {
         std::string name;
@@ -33,6 +55,7 @@ namespace kera
         uint32_t count = 1;
         std::string type_name;
         std::size_t uniform_size = 0;
+        std::vector<SlangUniformMember> uniform_members{};
     };
 
     struct SlangReflectionInput

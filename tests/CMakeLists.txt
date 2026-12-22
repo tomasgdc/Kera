@@ -54,6 +54,7 @@ endfunction()
 
 kera_add_unit_test(kera_unit_renderer_lifecycle_tests "KeraRendererLifecycle.*" "quick;renderer;command_buffer")
 kera_add_unit_test(kera_unit_reflection_contracts_tests "KeraReflectionContracts.*" "quick;renderer;shader;reflection;descriptor")
+kera_add_unit_test(kera_unit_uniform_metadata_tests "KeraSlangReflectionMetadata.Uniform*" "quick;renderer;shader;reflection")
 kera_add_unit_test(kera_unit_struct_layout_tests "KeraStructLayout.*" "quick;api")
 kera_add_unit_test(kera_unit_renderer_public_api_tests "KeraRendererPublicApi.*" "quick;renderer;api")
 kera_add_unit_test(kera_unit_gltf_loader_tests "KeraGltfLoader.*" "quick;renderer;gltf;texture")

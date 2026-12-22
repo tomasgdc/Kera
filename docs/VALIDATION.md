@@ -131,7 +131,11 @@ Kera uses Slang shader sources, with validation split into two useful layers:
 
 - `kera_slang_reflection_tests` owns external `slangc` orchestration. It emits reflection JSON and
   SPIR-V, checks key JSON tokens, then invokes `kera_unit_tests` with
-  `KeraSlangReflectionMetadata.GeneratedJsonContracts`.
+  `KeraSlangReflectionMetadata.GeneratedJsonContracts`. The test compares uniform member
+  layouts from the generated JSON with runtime reflection for the triangle matrices and
+  the nested array of 64 lights.
+- `kera_unit_uniform_metadata_tests` exercises the JSON parser with inline data, including
+  multidimensional arrays, unknown scalar types and mixed resource bindings.
 - Runtime shader-program creation compiles and reflects Slang stages through the Slang API, then
   stores merged typed metadata on the shader-program resource.
 
@@ -139,6 +143,13 @@ The runtime reflection path keeps the linked-program session, module, entry poin
 component alive while calling `getLayout()` and `toJson()`. The JSON is parsed into
 `SlangReflectionMetadata`, which renderer validation uses for descriptor layouts and vertex-input
 mapping.
+
+For parameter blocks and constant buffers, `SlangReflectionBinding::uniform_members` records
+fields in declaration order. Byte offsets are relative to the containing structure. Array
+dimensions list counts and byte strides from outermost to innermost. The member size covers
+the entire field, while `shader_type` describes the element. Unsupported scalar types retain
+their layout with an `UNKNOWN` scalar kind. A zero matrix stride means no stride was reported.
+These tests check shader metadata only. They do not compare it with registered C++ structures.
 
 Pipeline creation can derive descriptor set layouts from shader-program reflection when samples
 leave descriptor sets empty. This keeps descriptor names, bindings, and descriptor kinds owned by
