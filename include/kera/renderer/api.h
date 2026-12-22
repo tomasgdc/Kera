@@ -138,6 +138,57 @@ namespace kera
     using IblEnvironment = KeraIblEnvironment;
     using IblSphericalHarmonics = KeraIblSphericalHarmonics;
 
+    namespace detail
+    {
+        template <typename T>
+        inline constexpr bool kPointer = false;
+        template <typename T>
+        inline constexpr bool kPointer<T*> = true;
+
+        template <typename T>
+        struct IndexTraits;
+
+        template <>
+        struct IndexTraits<uint16_t>
+        {
+            static constexpr EIndexFormat kFormat = EIndexFormat::U_INT16;
+        };
+
+        template <>
+        struct IndexTraits<uint32_t>
+        {
+            static constexpr EIndexFormat kFormat = EIndexFormat::U_INT32;
+        };
+    }
+
+    template <typename T>
+    concept BufferElement = __is_trivially_copyable(T) && __is_standard_layout(T) && !detail::kPointer<T>;
+
+    template <typename T>
+    concept IndexElement = requires { detail::IndexTraits<T>::kFormat; };
+
+    // Like BufferHandle, typed handles are released explicitly through Renderer.
+    template <BufferElement T, EBufferUsageKind Usage>
+    struct TypedBuffer
+    {
+        BufferHandle handle{};
+        uint32_t count = 0;
+
+        constexpr bool isValid() const noexcept
+        {
+            return handle.isValid();
+        }
+    };
+
+    template <BufferElement T>
+    using VertexBuffer = TypedBuffer<T, EBufferUsageKind::VERTEX>;
+
+    template <IndexElement T>
+    using IndexBuffer = TypedBuffer<T, EBufferUsageKind::INDEX>;
+
+    template <BufferElement T>
+    using UniformBuffer = TypedBuffer<T, EBufferUsageKind::UNIFORM>;
+
     struct BufferDesc
     {
         size_t size = 0;
@@ -469,6 +520,62 @@ namespace kera
                              : KeraBufferHandle{};
         }
 
+        template <BufferElement T>
+        VertexBuffer<T> createVertexBuffer(const T* data, size_t count) noexcept
+        {
+            return createUploadedBuffer<EBufferUsageKind::VERTEX>(data, count);
+        }
+
+        template <BufferElement T, size_t N>
+        VertexBuffer<T> createVertexBuffer(const T (&data)[N]) noexcept
+        {
+            return createVertexBuffer(data, N);
+        }
+
+        template <typename Range>
+        auto createVertexBuffer(const Range& data) noexcept -> decltype(createVertexBuffer(data.data(), data.size()))
+        {
+            return createVertexBuffer(data.data(), data.size());
+        }
+
+        template <IndexElement T>
+        IndexBuffer<T> createIndexBuffer(const T* data, size_t count) noexcept
+        {
+            return createUploadedBuffer<EBufferUsageKind::INDEX>(data, count);
+        }
+
+        template <IndexElement T, size_t N>
+        IndexBuffer<T> createIndexBuffer(const T (&data)[N]) noexcept
+        {
+            return createIndexBuffer(data, N);
+        }
+
+        template <typename Range>
+        auto createIndexBuffer(const Range& data) noexcept -> decltype(createIndexBuffer(data.data(), data.size()))
+        {
+            return createIndexBuffer(data.data(), data.size());
+        }
+
+        template <BufferElement T>
+        UniformBuffer<T> createUniformBuffer(uint32_t slot_count = 3) noexcept
+        {
+            if (!slot_count) return {};
+            const auto handle = createUniformRingBuffer(sizeof(T), slot_count);
+            return {handle, handle.isValid() ? slot_count : 0u};
+        }
+
+        template <BufferElement T>
+        bool uploadUniformBuffer(UniformBuffer<T> buffer, KeraFrameHandle frame, const T& data) noexcept
+        {
+            return buffer.isValid() && uploadUniformRingBuffer(buffer.handle, frame, &data, sizeof(T));
+        }
+
+        template <BufferElement T, EBufferUsageKind Usage>
+        bool destroyBuffer(TypedBuffer<T, Usage> buffer) noexcept
+        {
+            return destroyBuffer(buffer.handle);
+        }
+
         bool destroyBuffer(KeraBufferHandle buffer) noexcept
         {
             return isValid() && m_api->destroy_buffer(m_renderer, buffer) != 0;
@@ -724,6 +831,18 @@ namespace kera
             if (isValid()) m_api->bind_pipeline(m_renderer, frame, pipeline);
         }
 
+        template <BufferElement T>
+        void bindVertexBuffer(KeraFrameHandle frame, uint32_t slot, VertexBuffer<T> buffer, size_t offset = 0) noexcept
+        {
+            bindVertexBuffer(frame, slot, buffer.handle, offset);
+        }
+
+        template <IndexElement T>
+        void bindIndexBuffer(KeraFrameHandle frame, IndexBuffer<T> buffer, size_t offset = 0) noexcept
+        {
+            bindIndexBuffer(frame, buffer.handle, detail::IndexTraits<T>::kFormat, offset);
+        }
+
         void bindVertexBuffer(KeraFrameHandle frame, uint32_t slot, KeraBufferHandle buffer, size_t offset = 0) noexcept
         {
             if (isValid()) m_api->bind_vertex_buffer(m_renderer, frame, slot, buffer, offset);
@@ -827,6 +946,22 @@ namespace kera
         }
 
     private:
+        template <EBufferUsageKind Usage, BufferElement T>
+        TypedBuffer<T, Usage> createUploadedBuffer(const T* data, size_t count) noexcept
+        {
+            if (!data || !count || count > UINT32_MAX || count > SIZE_MAX / sizeof(T)) return {};
+            const size_t bytes = count * sizeof(T);
+            const auto handle =
+                createBuffer({.size = bytes, .usage = Usage, .memory_access = EMemoryAccess::CPU_WRITE});
+            if (!handle.isValid()) return {};
+            if (!uploadBuffer(handle, data, bytes))
+            {
+                destroyBuffer(handle);
+                return {};
+            }
+            return {handle, static_cast<uint32_t>(count)};
+        }
+
         static void setAttachmentUnavailableError(KeraAttachmentError* error) noexcept
         {
             if (error)
@@ -854,6 +989,12 @@ namespace kera
             m_success = m_success && m_renderer->api()->update_descriptor_buffer(
                                          m_renderer->native(), m_set, stringView(name), buffer, offset, range) != 0;
             return *this;
+        }
+
+        template <BufferElement T>
+        DescriptorSetWriter& uniform(const char* name, UniformBuffer<T> buffer, size_t offset = 0) noexcept
+        {
+            return uniform(name, buffer.handle, offset, sizeof(T));
         }
 
         template <typename UniformT>
