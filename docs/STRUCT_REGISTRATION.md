@@ -63,7 +63,7 @@ Pass the scalar kind, logical rows and logical columns in that order.
 #include <kera/struct_layout.h>
 
 struct Vec3 { float x, y, z; };
-KERA_SHADER_TYPE(Vec3, Float32, 1, 3);
+KERA_SHADER_TYPE(Vec3, FLOAT32, 1, 3);
 
 struct Vertex
 {
@@ -78,9 +78,9 @@ static_assert(kera::StructTraits<Vertex>::members[0].shader_type.columns == 3);
 static_assert(kera::StructTraits<Vertex>::members[1].shader_type.columns == 2);
 ```
 
-The available scalar kinds are `Float32`, `Float64`, `Int32` and `UInt32`.
-For an unmapped type, `kera::ShaderTypeTraits<T>::type.scalar` is
-`kera::ShaderScalarType::Unknown` and `ShaderCompatibleType<T>` is false.
+The available scalar kinds are `FLOAT32`, `FLOAT64`, `INT32` and `UINT32`.
+For an unmapped type, `kera::ShaderTypeTraits<T>::kType.scalar` is
+`kera::EShaderScalarType::UNKNOWN` and `ShaderCompatibleType<T>` is false.
 The member still has its original name, offset and byte size.
 
 These mappings describe logical types. They do not verify packing, matrix

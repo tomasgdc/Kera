@@ -35,7 +35,7 @@ namespace kera
         template <typename T>
         consteval StructMember makeStructMember(const char* name, size_t offset)
         {
-            return {name, offset, sizeof(T), ShaderTypeTraits<T>::type};
+            return {name, offset, sizeof(T), ShaderTypeTraits<T>::kType};
         }
 
         template <size_t N>

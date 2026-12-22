@@ -34,15 +34,15 @@ namespace layout_tests
     };
 }  // namespace layout_tests
 
-KERA_SHADER_TYPE(layout_tests::Position, Float32, 1, 3);
-KERA_SHADER_TYPE(layout_tests::Transform, Float32, 3, 4);
+KERA_SHADER_TYPE(layout_tests::Position, FLOAT32, 1, 3);
+KERA_SHADER_TYPE(layout_tests::Transform, FLOAT32, 3, 4);
 KERA_STRUCT(layout_tests::Vertex, KERA_MEMBER(position), KERA_MEMBER(flags), KERA_MEMBER(uv));
 KERA_STRUCT(layout_tests::Scene, KERA_MEMBER(transform), KERA_MEMBER(exposure), KERA_MEMBER(count),
             KERA_MEMBER(positions));
 
+using kera::EShaderScalarType;
 using kera::ShaderCompatibleType;
 using kera::ShaderDataType;
-using kera::ShaderScalarType;
 using kera::ShaderTypeTraits;
 
 static_assert(ShaderCompatibleType<layout_tests::Position>);
@@ -52,9 +52,9 @@ static_assert(!ShaderCompatibleType<float*>);
 static_assert(!ShaderCompatibleType<float[5]>);
 static_assert(!ShaderCompatibleType<float[2][3][4]>);
 static_assert(!ShaderCompatibleType<layout_tests::Position[3]>);
-static_assert(ShaderTypeTraits<double>::type == ShaderDataType{ShaderScalarType::Float64});
-static_assert(ShaderTypeTraits<int32_t[4]>::type == ShaderDataType{ShaderScalarType::Int32, 1, 4});
-static_assert(ShaderTypeTraits<float[3][4]>::type == ShaderDataType{ShaderScalarType::Float32, 3, 4});
+static_assert(ShaderTypeTraits<double>::kType == ShaderDataType{EShaderScalarType::FLOAT64});
+static_assert(ShaderTypeTraits<int32_t[4]>::kType == ShaderDataType{EShaderScalarType::INT32, 1, 4});
+static_assert(ShaderTypeTraits<float[3][4]>::kType == ShaderDataType{EShaderScalarType::FLOAT32, 3, 4});
 
 using VertexTraits = kera::StructTraits<layout_tests::Vertex>;
 static_assert(kera::RegisteredStruct<layout_tests::Vertex>);
@@ -69,18 +69,18 @@ static_assert(VertexTraits::members[1].offset == 0);
 static_assert(VertexTraits::members[1].size == 1);
 static_assert(VertexTraits::members[2].offset == offsetof(layout_tests::Vertex, uv));
 static_assert(VertexTraits::members[2].size == 2 * sizeof(float));
-static_assert(VertexTraits::members[0].shader_type == ShaderDataType{ShaderScalarType::Float32, 1, 3});
+static_assert(VertexTraits::members[0].shader_type == ShaderDataType{EShaderScalarType::FLOAT32, 1, 3});
 static_assert(VertexTraits::members[1].shader_type == ShaderDataType{});
-static_assert(VertexTraits::members[2].shader_type == ShaderDataType{ShaderScalarType::Float32, 1, 2});
+static_assert(VertexTraits::members[2].shader_type == ShaderDataType{EShaderScalarType::FLOAT32, 1, 2});
 
 TEST(KeraStructLayout, DeducesShaderTypesIndependentlyOfMemberSize)
 {
-    constexpr auto& members = kera::StructTraits<layout_tests::Scene>::members;
-    EXPECT_EQ(members[0].shader_type, ShaderTypeTraits<float[3][4]>::type);
-    EXPECT_EQ(members[1].size, members[2].size);
-    EXPECT_EQ(members[1].shader_type.scalar, ShaderScalarType::Float32);
-    EXPECT_EQ(members[2].shader_type.scalar, ShaderScalarType::UInt32);
-    EXPECT_EQ(members[3].shader_type.scalar, ShaderScalarType::Unknown);
+    constexpr auto& kMembers = kera::StructTraits<layout_tests::Scene>::members;
+    EXPECT_EQ(kMembers[0].shader_type, ShaderTypeTraits<float[3][4]>::kType);
+    EXPECT_EQ(kMembers[1].size, kMembers[2].size);
+    EXPECT_EQ(kMembers[1].shader_type.scalar, EShaderScalarType::FLOAT32);
+    EXPECT_EQ(kMembers[2].shader_type.scalar, EShaderScalarType::UINT32);
+    EXPECT_EQ(kMembers[3].shader_type.scalar, EShaderScalarType::UNKNOWN);
 }
 
 TEST(KeraStructLayout, PreservesQualifiedNameAndRegistrationOrder)
