@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "kera/shader_type_traits.h"
+
 #include <stddef.h>
 
 namespace kera
@@ -12,6 +14,7 @@ namespace kera
         const char* name;
         size_t offset;
         size_t size;
+        ShaderDataType shader_type{};
     };
 
     template <typename T>
@@ -32,7 +35,7 @@ namespace kera
         template <typename T>
         consteval StructMember makeStructMember(const char* name, size_t offset)
         {
-            return {name, offset, sizeof(T)};
+            return {name, offset, sizeof(T), ShaderTypeTraits<T>::type};
         }
 
         template <size_t N>
