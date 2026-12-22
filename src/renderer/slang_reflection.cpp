@@ -130,19 +130,150 @@ namespace kera
             return stringItem(type, "kind");
         }
 
-        std::size_t reflectedUniformSize(const JsonValue& type)
+        const JsonValue* uniformBinding(const JsonValue& layout)
         {
-            const JsonValue* element_var_layout = objectItem(type, "elementVarLayout");
-            if (element_var_layout && element_var_layout->isObject())
+            const auto* binding = bindingObject(layout);
+            if (binding && binding->isObject() && stringItem(*binding, "kind") == "uniform")
             {
-                const JsonValue* binding = bindingObject(*element_var_layout);
-                if (binding && binding->isObject())
-                {
-                    return sizeItem(*binding, "size");
-                }
+                return binding;
             }
 
-            return 0;
+            const auto* bindings = objectItem(layout, "bindings");
+            if (bindings && bindings->isArray())
+            {
+                for (const auto& item : bindings->asArray())
+                {
+                    if (item.isObject() && stringItem(item, "kind") == "uniform") return &item;
+                }
+            }
+            return nullptr;
+        }
+
+        ShaderDataType uniformDataType(const JsonValue& type)
+        {
+            const auto kind = stringItem(type, "kind");
+            const auto* scalar = &type;
+            uint32_t rows = 1;
+            uint32_t columns = 1;
+            if (kind == "vector" || kind == "matrix")
+            {
+                scalar = objectItem(type, "elementType");
+                if (kind == "matrix")
+                {
+                    rows = numberItem(type, "rowCount");
+                }
+                columns = numberItem(type, kind == "matrix" ? "columnCount" : "elementCount");
+            }
+
+            if (!scalar || !scalar->isObject() || stringItem(*scalar, "kind") != "scalar" || rows == 0 || rows > 4 ||
+                columns == 0 || columns > 4)
+            {
+                return {};
+            }
+
+            const auto name = stringItem(*scalar, "scalarType");
+            auto format = EShaderScalarType::UNKNOWN;
+
+            if (name == "float32")
+            {
+                format = EShaderScalarType::FLOAT32;
+            }
+            else if (name == "float64")
+            {
+                format = EShaderScalarType::FLOAT64;
+            }
+            else if (name == "int32")
+            {
+                format = EShaderScalarType::INT32;
+            }
+            else if (name == "uint32")
+            {
+                format = EShaderScalarType::UINT32;
+            }
+            return {format, static_cast<uint8_t>(rows), static_cast<uint8_t>(columns)};
+        }
+
+        void parseUniformMembers(const JsonValue& type, std::vector<SlangUniformMember>& members)
+        {
+            const auto* fields = objectItem(type, "fields");
+            if (!fields || !fields->isArray())
+            {
+                return;
+            }
+
+            for (const auto& field : fields->asArray())
+            {
+                if (!field.isObject())
+                {
+                    continue;
+                }
+
+                const auto* layout = uniformBinding(field);
+                const auto* element = typeObject(field);
+                if (!layout || !element)
+                {
+                    continue;
+                }
+
+                SlangUniformMember member;
+                member.name = stringItem(field, "name");
+                if (member.name.empty())
+                {
+                    continue;
+                }
+
+                member.offset = sizeItem(*layout, "offset");
+                member.size = sizeItem(*layout, "size");
+                while (element && element->isObject() && stringItem(*element, "kind") == "array")
+                {
+                    const auto stride = member.dimensions.empty() ? sizeItem(*layout, "elementStride") : 0;
+                    member.dimensions.push_back(
+                        {numberItem(*element, "elementCount"), sizeItem(*element, "uniformStride", stride)});
+                    element = objectItem(*element, "elementType");
+                }
+
+                if (!element || !element->isObject())
+                {
+                    continue;
+                }
+
+                member.type_name = stringItem(*element, "name");
+                member.shader_type = uniformDataType(*element);
+                if (stringItem(*element, "kind") == "matrix" && member.dimensions.empty())
+                {
+                    member.matrix_stride = sizeItem(*layout, "elementStride");
+                }
+
+                parseUniformMembers(*element, member.members);
+                members.push_back(std::move(member));
+            }
+        }
+
+        void parseUniformLayout(const JsonValue& type, SlangReflectionBinding& binding)
+        {
+            if (binding.kind != ESlangReflectionBindingKind::CONSTANT_BUFFER &&
+                binding.kind != ESlangReflectionBindingKind::PARAMETER_BLOCK)
+            {
+                return;
+            }
+
+            const auto* layout = objectItem(type, "elementVarLayout");
+            const JsonValue* element = nullptr;
+            if (layout && layout->isObject())
+            {
+                if (const auto* uniform = uniformBinding(*layout)) binding.uniform_size = sizeItem(*uniform, "size");
+                element = typeObject(*layout);
+            }
+
+            if (!element || !objectItem(*element, "fields"))
+            {
+                element = objectItem(type, "elementType");
+            }
+
+            if (element && element->isObject())
+            {
+                parseUniformMembers(*element, binding.uniform_members);
+            }
         }
 
         bool isFloat32Scalar(const JsonValue& type)
@@ -202,7 +333,7 @@ namespace kera
             binding.name = stringItem(parameter, "name");
             binding.kind = bindingKindFromType(stringItem(*type, "kind"));
             binding.type_name = reflectedTypeName(*type);
-            binding.uniform_size = reflectedUniformSize(*type);
+            parseUniformLayout(*type, binding);
 
             const JsonValue* direct_binding = bindingObject(parameter);
             bool direct_descriptor_binding = false;
