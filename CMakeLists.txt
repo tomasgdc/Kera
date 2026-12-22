@@ -268,6 +268,7 @@ set(KERA_RENDERER_INTERNAL_HEADERS
 
 set(KERA_PUBLIC_API_HEADERS
     include/kera/kera.h
+    include/kera/struct_layout.h
     include/kera/renderer/api.h
     include/kera/renderer/abi.h
 )
@@ -295,6 +296,7 @@ set(KERA_UTILITIES_HEADERS
 # === COMMON HEADERS ===
 set(KERA_COMMON_HEADERS
     include/kera/kera.h
+    include/kera/struct_layout.h
     include/kera/types.h
 )
 
@@ -423,6 +425,7 @@ install(TARGETS kera
 )
 
 install(FILES include/kera/kera.h
+    include/kera/struct_layout.h
     DESTINATION include/kera
 )
 

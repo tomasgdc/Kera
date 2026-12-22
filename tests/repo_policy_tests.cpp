@@ -106,6 +106,7 @@ TEST(KeraRepoPolicy, PublicAbiHeadersAreStlFree)
     const std::filesystem::path root = sourceRoot();
     const std::vector<std::filesystem::path> public_headers{
         root / "include/kera/kera.h",
+        root / "include/kera/struct_layout.h",
         root / "include/kera/renderer/api.h",
         root / "include/kera/renderer/abi.h",
     };
@@ -170,6 +171,7 @@ TEST(KeraRepoPolicy, LoggingRulesStayBehindLoggerFacade)
     const std::filesystem::path allowed_spdlog_file = normalized(root / "src/utilities/logger.cpp");
     const std::vector<std::filesystem::path> public_logging_headers{
         root / "include/kera/kera.h",
+        root / "include/kera/struct_layout.h",
         root / "include/kera/renderer/api.h",
         root / "include/kera/renderer/abi.h",
     };
