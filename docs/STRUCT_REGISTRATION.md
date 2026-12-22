@@ -44,5 +44,45 @@ member once. Bit-fields are unsupported. For template types whose names contain
 commas, introduce a type alias before registration.
 
 Use `if constexpr (kera::RegisteredStruct<T>)` in generic code to access these
-traits only for registered types. Registration describes CPU memory only.
-It does not check shader compatibility or change renderer behavior.
+traits only for registered types.
+
+## Shader type deduction
+
+Each member's `shader_type` records a scalar kind, row count and column count.
+Kera recognizes `float`, `double`, `int32_t` and `uint32_t`. A scalar has shape
+1 × 1. By convention, a C array of two to four scalars represents a vector,
+and a two-dimensional scalar array represents a matrix when both dimensions
+are between two and four. For example, `float[3][4]` has three rows and four
+columns. C++ cannot distinguish a vector from a short scalar array. Use an
+unmapped wrapper type when the field represents separate array elements.
+
+Map a math library type once at global scope, before using it in a registration.
+Pass the scalar kind, logical rows and logical columns in that order.
+
+```cpp
+#include <kera/struct_layout.h>
+
+struct Vec3 { float x, y, z; };
+KERA_SHADER_TYPE(Vec3, FLOAT32, 1, 3);
+
+struct Vertex
+{
+    Vec3 position;
+    float uv[2];
+};
+
+KERA_STRUCT(Vertex, KERA_MEMBER(position), KERA_MEMBER(uv));
+
+static_assert(kera::ShaderCompatibleType<Vec3>);
+static_assert(kera::StructTraits<Vertex>::members[0].shader_type.columns == 3);
+static_assert(kera::StructTraits<Vertex>::members[1].shader_type.columns == 2);
+```
+
+The available scalar kinds are `FLOAT32`, `FLOAT64`, `INT32` and `UINT32`.
+For an unmapped type, `kera::ShaderTypeTraits<T>::kType.scalar` is
+`kera::EShaderScalarType::UNKNOWN` and `ShaderCompatibleType<T>` is false.
+The member still has its original name, offset and byte size.
+
+These mappings describe logical types. They do not verify packing, matrix
+storage order, GPU support or agreement with a compiled shader. Rebuild
+consumers that use the extended `StructMember` layout.
