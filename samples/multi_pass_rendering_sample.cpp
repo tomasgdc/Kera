@@ -24,16 +24,22 @@
 #include <string>
 #include <vector>
 
+namespace
+{
+    struct SceneVertex
+    {
+        glm::vec3 position;
+        glm::vec3 color;
+    };
+}  // namespace
+
+KERA_SHADER_TYPE(glm::vec3, FLOAT32, 1, 3);
+KERA_STRUCT(SceneVertex, KERA_MEMBER(position), KERA_MEMBER(color));
+
 namespace kera
 {
     namespace
     {
-        struct SceneVertex
-        {
-            glm::vec3 position;
-            glm::vec3 color;
-        };
-
         struct SponzaSceneUniforms
         {
             glm::mat4 model;
@@ -450,12 +456,7 @@ namespace kera
             return false;
         }
 
-        const VertexInputLayout composite_vertex_input =
-            VertexInputLayoutBuilder{}
-                .vertexBinding<FullscreenTriangleVertex>(0)
-                .field(KERA_VERTEX_FIELD(FullscreenTriangleVertex, position, 0, EVertexFormat::FLOAT2))
-                .field(KERA_VERTEX_FIELD(FullscreenTriangleVertex, uv, 0, EVertexFormat::FLOAT2))
-                .layout();
+        const VertexInputLayout composite_vertex_input = vertexLayout<FullscreenTriangleVertex>();
 
         m_composite_pipeline = m_renderer.createGraphicsPipeline({
             .shader_program = m_composite_shader_program,
@@ -609,14 +610,7 @@ namespace kera
 
         if (m_uses_sponza)
         {
-            const VertexInputLayout vertex_input =
-                VertexInputLayoutBuilder{}
-                    .vertexBinding<GltfVertex>(0)
-                    .field(KERA_VERTEX_FIELD(GltfVertex, position, 0, EVertexFormat::FLOAT3))
-                    .field(KERA_VERTEX_FIELD(GltfVertex, normal, 0, EVertexFormat::FLOAT3))
-                    .field(KERA_VERTEX_FIELD(GltfVertex, uv, 0, EVertexFormat::FLOAT2))
-                    .field(KERA_VERTEX_FIELD(GltfVertex, tangent, 0, EVertexFormat::FLOAT4))
-                    .layout();
+            const VertexInputLayout vertex_input = vertexLayout<GltfVertex>();
 
             pipelines.sponza_scene =
                 create_scene_pipeline(m_sponza_scene_shader_program, vertex_input, ECullModeKind::BACK,
@@ -635,12 +629,7 @@ namespace kera
             return true;
         }
 
-        const VertexInputLayout vertex_input =
-            VertexInputLayoutBuilder{}
-                .vertexBinding<SceneVertex>(0)
-                .field(KERA_VERTEX_FIELD(SceneVertex, position, 0, EVertexFormat::FLOAT3))
-                .field(KERA_VERTEX_FIELD(SceneVertex, color, 0, EVertexFormat::FLOAT3))
-                .layout();
+        const VertexInputLayout vertex_input = vertexLayout<SceneVertex>();
 
         pipelines.scene =
             create_scene_pipeline(m_scene_shader_program, vertex_input, ECullModeKind::NONE,
@@ -685,14 +674,7 @@ namespace kera
 
         if (m_uses_sponza)
         {
-            const VertexInputLayout vertex_input =
-                VertexInputLayoutBuilder{}
-                    .vertexBinding<GltfVertex>(0)
-                    .field(KERA_VERTEX_FIELD(GltfVertex, position, 0, EVertexFormat::FLOAT3))
-                    .field(KERA_VERTEX_FIELD(GltfVertex, normal, 0, EVertexFormat::FLOAT3))
-                    .field(KERA_VERTEX_FIELD(GltfVertex, uv, 0, EVertexFormat::FLOAT2))
-                    .field(KERA_VERTEX_FIELD(GltfVertex, tangent, 0, EVertexFormat::FLOAT4))
-                    .layout();
+            const VertexInputLayout vertex_input = vertexLayout<GltfVertex>();
 
             pipelines.msaa_reference_sponza_scene = create_scene_pipeline(
                 m_sponza_scene_shader_program, vertex_input, ECullModeKind::BACK, KERA_FRONT_FACE_CLOCKWISE,
@@ -710,12 +692,7 @@ namespace kera
         }
         else
         {
-            const VertexInputLayout vertex_input =
-                VertexInputLayoutBuilder{}
-                    .vertexBinding<SceneVertex>(0)
-                    .field(KERA_VERTEX_FIELD(SceneVertex, position, 0, EVertexFormat::FLOAT3))
-                    .field(KERA_VERTEX_FIELD(SceneVertex, color, 0, EVertexFormat::FLOAT3))
-                    .layout();
+            const VertexInputLayout vertex_input = vertexLayout<SceneVertex>();
 
             pipelines.msaa_reference_scene = create_scene_pipeline(
                 m_scene_shader_program, vertex_input, ECullModeKind::NONE, KERA_FRONT_FACE_COUNTER_CLOCKWISE,

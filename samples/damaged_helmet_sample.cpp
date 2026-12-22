@@ -241,14 +241,7 @@ namespace kera
 
     bool DamagedHelmetSample::createPipelinesAndDescriptors()
     {
-        const VertexInputLayout mesh_vertex_input =
-            VertexInputLayoutBuilder{}
-                .vertexBinding<GltfVertex>(0)
-                .field(KERA_VERTEX_FIELD(GltfVertex, position, 0, EVertexFormat::FLOAT3))
-                .field(KERA_VERTEX_FIELD(GltfVertex, normal, 0, EVertexFormat::FLOAT3))
-                .field(KERA_VERTEX_FIELD(GltfVertex, uv, 0, EVertexFormat::FLOAT2))
-                .field(KERA_VERTEX_FIELD(GltfVertex, tangent, 0, EVertexFormat::FLOAT4))
-                .layout();
+        const VertexInputLayout mesh_vertex_input = vertexLayout<GltfVertex>();
 
         m_mesh_pipeline = m_renderer.createGraphicsPipeline({
             .shader_program = m_mesh_shader_program,
@@ -298,12 +291,7 @@ namespace kera
             m_mesh_descriptor_sets.push_back(descriptor_set);
         }
 
-        const VertexInputLayout display_vertex_input =
-            VertexInputLayoutBuilder{}
-                .vertexBinding<FullscreenTriangleVertex>(0)
-                .field(KERA_VERTEX_FIELD(FullscreenTriangleVertex, position, 0, EVertexFormat::FLOAT2))
-                .field(KERA_VERTEX_FIELD(FullscreenTriangleVertex, uv, 0, EVertexFormat::FLOAT2))
-                .layout();
+        const VertexInputLayout display_vertex_input = vertexLayout<FullscreenTriangleVertex>();
 
         m_display_pipeline = m_renderer.createGraphicsPipeline({
             .shader_program = m_display_shader_program,

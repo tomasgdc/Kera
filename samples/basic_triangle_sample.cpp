@@ -6,21 +6,24 @@
 #include "render_context.h"
 #include "sample_utils.h"
 
-#include <glm/glm.hpp>
-
 #include <cstddef>
 #include <vector>
+
+namespace
+{
+    struct Vertex
+    {
+        float position[3];
+        float color[3];
+    };
+}  // namespace
+
+KERA_STRUCT(Vertex, KERA_MEMBER(position), KERA_MEMBER(color));
 
 namespace kera
 {
     namespace
     {
-        struct Vertex
-        {
-            glm::vec3 position;
-            glm::vec3 color;
-        };
-
         namespace basicTriangleShader
         {
             constexpr const char* kPath = "shaders/triangle.slang";
@@ -115,15 +118,9 @@ namespace kera
 
     bool BasicTriangleSample::createPipeline()
     {
-        const VertexInputLayout vertex_input = VertexInputLayoutBuilder{}
-                                                   .vertexBinding<Vertex>(0)
-                                                   .field(KERA_VERTEX_FIELD(Vertex, position, 0, EVertexFormat::FLOAT3))
-                                                   .field(KERA_VERTEX_FIELD(Vertex, color, 0, EVertexFormat::FLOAT3))
-                                                   .layout();
-
         m_pipeline = m_renderer.createGraphicsPipeline({
             .shader_program = m_shader_program,
-            .vertex_input = vertex_input,
+            .vertex_input = vertexLayout<Vertex>(),
             .topology = EPrimitiveTopologyKind::TRIANGLE_LIST,
         });
         return static_cast<bool>(m_pipeline.isValid());
