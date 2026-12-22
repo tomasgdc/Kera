@@ -4,6 +4,7 @@
 #pragma once
 
 #include "kera/renderer/api.h"
+#include "sample_utils.h"
 #include "samples.h"
 
 #include <array>
@@ -39,10 +40,10 @@ namespace kera
         ShaderProgramHandle m_geometry_shader_program;
         ShaderProgramHandle m_lighting_shader_program;
         BufferHandle m_vertex_buffer;
-        BufferHandle m_index_buffer;
+        IndexBuffer<uint16_t> m_index_buffer;
         BufferHandle m_instance_buffer;
-        BufferHandle m_fullscreen_vertex_buffer;
-        BufferHandle m_fullscreen_index_buffer;
+        VertexBuffer<FullscreenTriangleVertex> m_fullscreen_vertex_buffer;
+        IndexBuffer<uint16_t> m_fullscreen_index_buffer;
         BufferHandle m_geometry_uniform_buffer;
         BufferHandle m_lighting_uniform_buffer;
         TextureHandle m_scene_texture;
@@ -54,9 +55,7 @@ namespace kera
         DescriptorSetHandle m_geometry_descriptor_set;
         DescriptorSetHandle m_lighting_descriptor_set;
         Extent2D m_render_extent;
-        uint32_t m_index_count = 0;
         uint32_t m_instance_count = 0;
-        uint32_t m_fullscreen_index_count = 0;
         float m_elapsed_time = 0.0f;
         bool m_initialized = false;
     };

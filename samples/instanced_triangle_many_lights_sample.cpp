@@ -137,35 +137,15 @@ namespace kera
             {{0.0f, 0.32f, 0.0f}, {0.15f, 0.3f, 1.0f}},
         };
         const std::vector<uint16_t> indices = {0, 1, 2};
-        m_index_count = static_cast<uint32_t>(indices.size());
-
-        m_vertex_buffer = m_renderer.createBuffer({
-            .size = vertices.size() * sizeof(Vertex),
-            .usage = EBufferUsageKind::VERTEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-        });
-        if (!m_vertex_buffer.isValid() ||
-            !m_renderer.uploadBuffer(m_vertex_buffer, vertices.data(), vertices.size() * sizeof(Vertex)))
-        {
-            return false;
-        }
-
-        m_index_buffer = m_renderer.createBuffer({
-            .size = indices.size() * sizeof(uint16_t),
-            .usage = EBufferUsageKind::INDEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-        });
-
-        if (!m_index_buffer.isValid() ||
-            !m_renderer.uploadBuffer(m_index_buffer, indices.data(), indices.size() * sizeof(uint16_t)))
-        {
-            return false;
-        }
+        m_vertex_buffer = m_renderer.createVertexBuffer(vertices).handle;
+        if (!m_vertex_buffer.isValid()) return false;
+        m_index_buffer = m_renderer.createIndexBuffer(indices);
+        if (!m_index_buffer.isValid()) return false;
 
         m_instance_count = 120;
-        std::vector<InstanceData> instances(m_instance_count);
+
         m_instance_buffer = m_renderer.createBuffer({
-            .size = instances.size() * sizeof(InstanceData),
+            .size = m_instance_count * sizeof(InstanceData),
             .usage = EBufferUsageKind::VERTEX,
             .memory_access = EMemoryAccess::CPU_WRITE,
         });
@@ -177,33 +157,10 @@ namespace kera
 
         const auto& fullscreen_vertices = fullscreenTriangleVertices();
         const auto& fullscreen_indices = fullscreenTriangleIndices();
-        m_fullscreen_index_count = static_cast<uint32_t>(fullscreen_indices.size());
-
-        m_fullscreen_vertex_buffer = m_renderer.createBuffer({
-            .size = fullscreen_vertices.size() * sizeof(FullscreenTriangleVertex),
-            .usage = EBufferUsageKind::VERTEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-        });
-
-        if (!m_fullscreen_vertex_buffer.isValid() ||
-            !m_renderer.uploadBuffer(m_fullscreen_vertex_buffer, fullscreen_vertices.data(),
-                                     fullscreen_vertices.size() * sizeof(FullscreenTriangleVertex)))
-        {
-            return false;
-        }
-
-        m_fullscreen_index_buffer = m_renderer.createBuffer({
-            .size = fullscreen_indices.size() * sizeof(uint16_t),
-            .usage = EBufferUsageKind::INDEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-        });
-
-        if (!m_fullscreen_index_buffer.isValid() ||
-            !m_renderer.uploadBuffer(m_fullscreen_index_buffer, fullscreen_indices.data(),
-                                     fullscreen_indices.size() * sizeof(uint16_t)))
-        {
-            return false;
-        }
+        m_fullscreen_vertex_buffer = m_renderer.createVertexBuffer(fullscreen_vertices);
+        if (!m_fullscreen_vertex_buffer.isValid()) return false;
+        m_fullscreen_index_buffer = m_renderer.createIndexBuffer(fullscreen_indices);
+        if (!m_fullscreen_index_buffer.isValid()) return false;
 
         m_geometry_uniform_buffer = m_renderer.createBuffer({
             .size = sizeof(GeometryUniforms),
@@ -468,21 +425,21 @@ namespace kera
                                     m_renderer.bindPipeline(frame, m_geometry_pipeline);
                                     m_renderer.bindVertexBuffer(frame, 0, m_vertex_buffer);
                                     m_renderer.bindVertexBuffer(frame, 1, m_instance_buffer);
-                                    m_renderer.bindIndexBuffer(frame, m_index_buffer, EIndexFormat::U_INT16);
+                                    m_renderer.bindIndexBuffer(frame, m_index_buffer);
                                     m_renderer.bindDescriptorSet(frame, m_geometry_pipeline, m_geometry_descriptor_set);
-                                    m_renderer.drawIndexed(frame, m_index_count, m_instance_count);
+                                    m_renderer.drawIndexed(frame, m_index_buffer.count, m_instance_count);
                                 });
 
-        context.renderToBackbuffer(
-            getClearColor(),
-            [this](FrameHandle frame)
-            {
-                m_renderer.bindPipeline(frame, m_lighting_pipeline);
-                m_renderer.bindVertexBuffer(frame, 0, m_fullscreen_vertex_buffer);
-                m_renderer.bindIndexBuffer(frame, m_fullscreen_index_buffer, EIndexFormat::U_INT16);
-                m_renderer.bindDescriptorSet(frame, m_lighting_pipeline, m_lighting_descriptor_set);
-                m_renderer.drawIndexed(frame, m_fullscreen_index_count);
-            });
+        context.renderToBackbuffer(getClearColor(),
+                                   [this](FrameHandle frame)
+                                   {
+                                       m_renderer.bindPipeline(frame, m_lighting_pipeline);
+                                       m_renderer.bindVertexBuffer(frame, 0, m_fullscreen_vertex_buffer);
+                                       m_renderer.bindIndexBuffer(frame, m_fullscreen_index_buffer);
+                                       m_renderer.bindDescriptorSet(frame, m_lighting_pipeline,
+                                                                    m_lighting_descriptor_set);
+                                       m_renderer.drawIndexed(frame, m_fullscreen_index_buffer.count);
+                                   });
     }
 
     void InstancedTriangleManyLightsSample::destroyRenderResources()

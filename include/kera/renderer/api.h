@@ -521,39 +521,41 @@ namespace kera
         }
 
         template <BufferElement T>
-        VertexBuffer<T> createVertexBuffer(const T* data, size_t count) noexcept
+        VertexBuffer<T> createVertexBuffer(const T* data, size_t count, KeraStringView debug_name = {}) noexcept
         {
-            return createUploadedBuffer<EBufferUsageKind::VERTEX>(data, count);
+            return createUploadedBuffer<EBufferUsageKind::VERTEX>(data, count, debug_name);
         }
 
         template <BufferElement T, size_t N>
-        VertexBuffer<T> createVertexBuffer(const T (&data)[N]) noexcept
+        VertexBuffer<T> createVertexBuffer(const T (&data)[N], KeraStringView debug_name = {}) noexcept
         {
-            return createVertexBuffer(data, N);
+            return createVertexBuffer(data, N, debug_name);
         }
 
         template <typename Range>
-        auto createVertexBuffer(const Range& data) noexcept -> decltype(createVertexBuffer(data.data(), data.size()))
+        auto createVertexBuffer(const Range& data, KeraStringView debug_name = {}) noexcept
+            -> decltype(createVertexBuffer(data.data(), data.size()))
         {
-            return createVertexBuffer(data.data(), data.size());
+            return createVertexBuffer(data.data(), data.size(), debug_name);
         }
 
         template <IndexElement T>
-        IndexBuffer<T> createIndexBuffer(const T* data, size_t count) noexcept
+        IndexBuffer<T> createIndexBuffer(const T* data, size_t count, KeraStringView debug_name = {}) noexcept
         {
-            return createUploadedBuffer<EBufferUsageKind::INDEX>(data, count);
+            return createUploadedBuffer<EBufferUsageKind::INDEX>(data, count, debug_name);
         }
 
         template <IndexElement T, size_t N>
-        IndexBuffer<T> createIndexBuffer(const T (&data)[N]) noexcept
+        IndexBuffer<T> createIndexBuffer(const T (&data)[N], KeraStringView debug_name = {}) noexcept
         {
-            return createIndexBuffer(data, N);
+            return createIndexBuffer(data, N, debug_name);
         }
 
         template <typename Range>
-        auto createIndexBuffer(const Range& data) noexcept -> decltype(createIndexBuffer(data.data(), data.size()))
+        auto createIndexBuffer(const Range& data, KeraStringView debug_name = {}) noexcept
+            -> decltype(createIndexBuffer(data.data(), data.size()))
         {
-            return createIndexBuffer(data.data(), data.size());
+            return createIndexBuffer(data.data(), data.size(), debug_name);
         }
 
         template <BufferElement T>
@@ -947,12 +949,12 @@ namespace kera
 
     private:
         template <EBufferUsageKind Usage, BufferElement T>
-        TypedBuffer<T, Usage> createUploadedBuffer(const T* data, size_t count) noexcept
+        TypedBuffer<T, Usage> createUploadedBuffer(const T* data, size_t count, KeraStringView debug_name = {}) noexcept
         {
             if (!data || !count || count > UINT32_MAX || count > SIZE_MAX / sizeof(T)) return {};
             const size_t bytes = count * sizeof(T);
-            const auto handle =
-                createBuffer({.size = bytes, .usage = Usage, .memory_access = EMemoryAccess::CPU_WRITE});
+            const auto handle = createBuffer(
+                {.size = bytes, .usage = Usage, .memory_access = EMemoryAccess::CPU_WRITE, .debug_name = debug_name});
             if (!handle.isValid()) return {};
             if (!uploadBuffer(handle, data, bytes))
             {

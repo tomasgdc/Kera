@@ -351,11 +351,11 @@ namespace kera
         for (uint32_t draw_index = 0; draw_index < m_sponza_scene.draw_count; ++draw_index)
         {
             m_sponza_scene_uniform_buffers.push_back(
-                m_renderer.createUniformRingBuffer(sizeof(SponzaSceneUniforms), kSponzaUniformRingSlots));
+                m_renderer.createUniformBuffer<SponzaSceneUniforms>(kSponzaUniformRingSlots).handle);
             m_sponza_shadow_diagnostic_uniform_buffers.push_back(
-                m_renderer.createUniformRingBuffer(sizeof(SponzaSceneUniforms), kSponzaUniformRingSlots));
+                m_renderer.createUniformBuffer<SponzaSceneUniforms>(kSponzaUniformRingSlots).handle);
             m_sponza_shadow_uniform_buffers.push_back(
-                m_renderer.createUniformRingBuffer(sizeof(SponzaShadowUniforms), kSponzaUniformRingSlots));
+                m_renderer.createUniformBuffer<SponzaShadowUniforms>(kSponzaUniformRingSlots).handle);
             if (!m_sponza_scene_uniform_buffers.back().isValid() ||
                 !m_sponza_shadow_diagnostic_uniform_buffers.back().isValid() ||
                 !m_sponza_shadow_uniform_buffers.back().isValid())
@@ -385,41 +385,17 @@ namespace kera
         const auto& fullscreen_vertices = fullscreenTriangleVertices();
         const auto& fullscreen_indices = fullscreenTriangleIndices();
 
-        m_scene_index_count = static_cast<uint32_t>(scene_indices.size());
-        m_fullscreen_index_count = static_cast<uint32_t>(fullscreen_indices.size());
-        m_scene_vertex_buffer = m_renderer.createBuffer({
-            .size = sizeof(scene_vertices),
-            .usage = EBufferUsageKind::VERTEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-            .debug_name = stringView("Multi-Pass Scene Vertex Buffer"),
-        });
-        m_scene_index_buffer = m_renderer.createBuffer({
-            .size = sizeof(scene_indices),
-            .usage = EBufferUsageKind::INDEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-            .debug_name = stringView("Multi-Pass Scene Index Buffer"),
-        });
-        m_fullscreen_vertex_buffer = m_renderer.createBuffer({
-            .size = sizeof(fullscreen_vertices),
-            .usage = EBufferUsageKind::VERTEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-            .debug_name = stringView("Multi-Pass Fullscreen Vertex Buffer"),
-        });
-        m_fullscreen_index_buffer = m_renderer.createBuffer({
-            .size = sizeof(fullscreen_indices),
-            .usage = EBufferUsageKind::INDEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-            .debug_name = stringView("Multi-Pass Fullscreen Index Buffer"),
-        });
-
-        return m_scene_vertex_buffer.isValid() && m_scene_index_buffer.isValid() &&
-               m_fullscreen_vertex_buffer.isValid() && m_fullscreen_index_buffer.isValid() &&
-               m_renderer.uploadBuffer(m_scene_vertex_buffer, scene_vertices.data(), sizeof(scene_vertices)) &&
-               m_renderer.uploadBuffer(m_scene_index_buffer, scene_indices.data(), sizeof(scene_indices)) &&
-               m_renderer.uploadBuffer(m_fullscreen_vertex_buffer, fullscreen_vertices.data(),
-                                       sizeof(fullscreen_vertices)) &&
-               m_renderer.uploadBuffer(m_fullscreen_index_buffer, fullscreen_indices.data(),
-                                       sizeof(fullscreen_indices));
+        m_scene_vertex_buffer =
+            m_renderer.createVertexBuffer(scene_vertices, stringView("Multi-Pass Scene Vertex Buffer")).handle;
+        if (!m_scene_vertex_buffer.isValid()) return false;
+        m_scene_index_buffer = m_renderer.createIndexBuffer(scene_indices, stringView("Multi-Pass Scene Index Buffer"));
+        if (!m_scene_index_buffer.isValid()) return false;
+        m_fullscreen_vertex_buffer =
+            m_renderer.createVertexBuffer(fullscreen_vertices, stringView("Multi-Pass Fullscreen Vertex Buffer"));
+        if (!m_fullscreen_vertex_buffer.isValid()) return false;
+        m_fullscreen_index_buffer =
+            m_renderer.createIndexBuffer(fullscreen_indices, stringView("Multi-Pass Fullscreen Index Buffer"));
+        return m_fullscreen_index_buffer.isValid();
     }
 
     bool MultiPassRenderingSample::createPipelines()
@@ -2081,8 +2057,8 @@ namespace kera
                 {
                     m_renderer.bindPipeline(context.frame(), m_shadow_pipeline);
                     m_renderer.bindVertexBuffer(context.frame(), 0, m_scene_vertex_buffer);
-                    m_renderer.bindIndexBuffer(context.frame(), m_scene_index_buffer, EIndexFormat::U_INT16);
-                    m_renderer.drawIndexed(context.frame(), m_scene_index_count);
+                    m_renderer.bindIndexBuffer(context.frame(), m_scene_index_buffer);
+                    m_renderer.drawIndexed(context.frame(), m_scene_index_buffer.count);
                 }
             }
             if (!m_renderer.endAttachmentRendering(context.frame(), &error))
@@ -2132,8 +2108,8 @@ namespace kera
                 {
                     m_renderer.bindPipeline(context.frame(), m_shadow_pipeline);
                     m_renderer.bindVertexBuffer(context.frame(), 0, m_scene_vertex_buffer);
-                    m_renderer.bindIndexBuffer(context.frame(), m_scene_index_buffer, EIndexFormat::U_INT16);
-                    m_renderer.drawIndexed(context.frame(), m_scene_index_count);
+                    m_renderer.bindIndexBuffer(context.frame(), m_scene_index_buffer);
+                    m_renderer.drawIndexed(context.frame(), m_scene_index_buffer.count);
                 }
                 if (!m_renderer.endAttachmentRendering(context.frame(), &error))
                 {
@@ -2196,8 +2172,8 @@ namespace kera
                 m_renderer.bindDescriptorSet(context.frame(), m_attachment_pipelines.scene,
                                              m_attachment_resources.scene_descriptor_set);
                 m_renderer.bindVertexBuffer(context.frame(), 0, m_scene_vertex_buffer);
-                m_renderer.bindIndexBuffer(context.frame(), m_scene_index_buffer, EIndexFormat::U_INT16);
-                m_renderer.drawIndexed(context.frame(), m_scene_index_count);
+                m_renderer.bindIndexBuffer(context.frame(), m_scene_index_buffer);
+                m_renderer.drawIndexed(context.frame(), m_scene_index_buffer.count);
             }
 
             if (!m_renderer.endAttachmentRendering(context.frame(), &error))
@@ -2287,8 +2263,8 @@ namespace kera
                 m_renderer.bindPipeline(context.frame(), pipeline);
                 m_renderer.bindDescriptorSet(context.frame(), pipeline, descriptor_set);
                 m_renderer.bindVertexBuffer(context.frame(), 0, m_scene_vertex_buffer);
-                m_renderer.bindIndexBuffer(context.frame(), m_scene_index_buffer, EIndexFormat::U_INT16);
-                m_renderer.drawIndexed(context.frame(), m_scene_index_count);
+                m_renderer.bindIndexBuffer(context.frame(), m_scene_index_buffer);
+                m_renderer.drawIndexed(context.frame(), m_scene_index_buffer.count);
             }
 
             if (!m_renderer.endAttachmentRendering(context.frame(), &error))
@@ -2430,9 +2406,9 @@ namespace kera
                                                  : m_attachment_resources.composite_descriptor_set;
                     m_renderer.bindPipeline(frame, pipeline);
                     m_renderer.bindVertexBuffer(frame, 0, m_fullscreen_vertex_buffer);
-                    m_renderer.bindIndexBuffer(frame, m_fullscreen_index_buffer, EIndexFormat::U_INT16);
+                    m_renderer.bindIndexBuffer(frame, m_fullscreen_index_buffer);
                     m_renderer.bindDescriptorSet(frame, pipeline, descriptor_set);
-                    m_renderer.drawIndexed(frame, m_fullscreen_index_count);
+                    m_renderer.drawIndexed(frame, m_fullscreen_index_buffer.count);
                 });
             if (!endPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::BACKBUFFER_COMPOSITE))
             {
