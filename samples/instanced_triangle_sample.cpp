@@ -78,7 +78,8 @@ namespace kera
             .source = EShaderSourceKind::SLANG_FILE,
             .debug_name = {},
         });
-        return static_cast<bool>(m_shader_program.isValid());
+        return m_shader_program.isValid() &&
+               validateSampleUniform<Uniforms>(m_renderer, m_shader_program, instancedTriangleShader::kGlobalParams);
     }
 
     bool InstancedTriangleSample::createGeometry()

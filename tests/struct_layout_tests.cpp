@@ -37,7 +37,7 @@ namespace layout_tests
 KERA_SHADER_TYPE(layout_tests::Position, FLOAT32, 1, 3);
 KERA_SHADER_TYPE(layout_tests::Transform, FLOAT32, 3, 4);
 KERA_STRUCT(layout_tests::Vertex, KERA_MEMBER(position), KERA_MEMBER(flags), KERA_MEMBER(uv));
-KERA_STRUCT(layout_tests::Scene, KERA_MEMBER(transform), KERA_MEMBER(exposure), KERA_MEMBER(count),
+KERA_STRUCT(layout_tests::Scene, KERA_MEMBER(transform), KERA_MEMBER(exposure), KERA_MEMBER_AS(count, "lightCount"),
             KERA_MEMBER(positions));
 
 using kera::EShaderScalarType;
@@ -76,6 +76,8 @@ static_assert(VertexTraits::members[2].shader_type == ShaderDataType{EShaderScal
 TEST(KeraStructLayout, DeducesShaderTypesIndependentlyOfMemberSize)
 {
     constexpr auto& kMembers = kera::StructTraits<layout_tests::Scene>::members;
+    EXPECT_STREQ(kMembers[2].name, "lightCount");
+    static_assert(kMembers[2].offset == offsetof(layout_tests::Scene, count));
     EXPECT_EQ(kMembers[0].shader_type, ShaderTypeTraits<float[3][4]>::kType);
     EXPECT_EQ(kMembers[1].size, kMembers[2].size);
     EXPECT_EQ(kMembers[1].shader_type.scalar, EShaderScalarType::FLOAT32);

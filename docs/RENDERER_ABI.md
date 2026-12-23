@@ -19,7 +19,7 @@ The current renderer ABI is:
 #define KERA_RENDERER_ABI_VERSION 1u
 ```
 
-Consumers must check `KeraRendererApiV1::abiVersion` before using the function table.
+Check `KeraRendererApiV1::abi_version` before using the function table.
 
 ## ABI Shape
 
@@ -35,16 +35,23 @@ The installed ABI uses:
 
 The ABI does not expose STL types, C++ ownership types, or virtual interfaces.
 
-Graphics pipeline creation uses `KeraVertexInputLayout` for the one piece Slang reflection cannot
-infer: host vertex-buffer memory layout. `KeraVertexInputBindingDesc` declares numeric vertex buffer
-slots and strides. `KeraVertexInputFieldDesc` maps reflected Slang vertex input field names to host
-binding slots, byte offsets, and formats; `parameterName` is only needed when a field name is
-ambiguous across vertex entry parameters. Shader entry points and descriptor set layouts come from
-the shader program reflection produced by `createGraphicsShaderProgram()`.
+`KeraVertexInputLayout` describes how C++ stores vertex data. `KeraVertexInputBindingDesc`
+specifies buffer slots and strides. `KeraVertexInputFieldDesc` maps each shader field to a
+slot, byte offset and format. Set `parameter_name` only when multiple vertex parameters
+use the same field name. Kera gets shader entry points and descriptor set layouts from
+the reflection data that `create_graphics_shader_program` produces.
 
-`KeraRendererApiV1::validateVertexInputLayout` can be called before pipeline creation to get a
-`KeraRendererValidationReport`. `createGraphicsPipeline` performs the same validation internally and
-rejects invalid vertex input layouts.
+Call `validate_vertex_input_layout` before creating a pipeline to get a
+`KeraRendererValidationReport`. The `create_graphics_pipeline` callback runs the same
+checks and rejects invalid layouts.
+
+## Uniform layout validation
+
+Use `validate_uniform_layout` to check a uniform block against a shader program.
+Use `validate_descriptor_uniform_layout` to check it against a descriptor set
+before writing to that set.
+
+Keep the member descriptors and their names alive until the callback returns.
 
 ## Lifetime Rules
 
@@ -52,8 +59,8 @@ rejects invalid vertex input layouts.
 - Handles are opaque; consumers should pass them back unchanged.
 - Renderer-owned resources must be destroyed through the same renderer.
 - `KeraRendererApiV1::destroy` owns renderer teardown for ABI consumers.
-- Validation-report strings are renderer-owned and should be copied by consumers if they need to
-  keep them beyond the next renderer operation.
+- The renderer owns validation reports. Copy any messages you need before the next
+  validation call or before destroying the renderer.
 
 ## Shared-Build Policy
 
@@ -66,7 +73,7 @@ public virtual renderer interfaces from installed headers.
 The boundary is checked by:
 
 - `kera_unit_repo_policy_abi_tests`
-- `kera_renderer_public_api_tests`
+- `kera_unit_renderer_public_api_tests`
 - `kera_unit_repo_policy_sample_api_tests`
 
 These tests scan installed headers for forbidden STL patterns and verify samples use the public

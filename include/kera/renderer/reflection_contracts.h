@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "kera/renderer/abi.h"
 #include "kera/renderer/descriptors.h"
 #include "kera/renderer/result.h"
 #include "kera/renderer/slang_reflection.h"
@@ -121,7 +122,8 @@ namespace kera
     ShaderProgramDesc makeShaderProgramDesc(std::span<const ShaderStageContract> stages);
     const SlangReflectionBinding* requireReflectedDescriptorBinding(const SlangReflectionMetadata* reflection,
                                                                     const std::string& name, EDescriptorType type);
-    bool validateReflectedUniformSize(const SlangReflectionBinding& binding, std::size_t expected_size);
+    RendererValidationReport validateUniformLayout(const SlangReflectionMetadata* reflection, const std::string& name,
+                                                   KeraUniformLayout layout, const uint32_t* space = nullptr);
     VertexInputLayoutBuildResult buildValidatedVertexInputLayout(const SlangReflectionMetadata& reflection,
                                                                  VertexInputLayoutView vertex_input);
 

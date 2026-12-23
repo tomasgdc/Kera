@@ -149,7 +149,10 @@ fields in declaration order. Byte offsets are relative to the containing structu
 dimensions list counts and byte strides from outermost to innermost. The member size covers
 the entire field, while `shader_type` describes the element. Unsupported scalar types retain
 their layout with an `UNKNOWN` scalar kind. A zero matrix stride means no stride was reported.
-These tests check shader metadata only. They do not compare it with registered C++ structures.
+
+The [uniform layout](RENDERER_API.md#uniform-layout-validation) tests check for
+mismatched field names, offsets, sizes and types. The public API tests verify that
+a mismatch blocks the descriptor write.
 
 Pipeline creation can derive descriptor set layouts from shader-program reflection when samples
 leave descriptor sets empty. This keeps descriptor names, bindings, and descriptor kinds owned by

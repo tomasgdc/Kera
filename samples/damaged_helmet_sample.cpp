@@ -121,7 +121,9 @@ namespace kera
             .debug_name = {},
         });
 
-        if (!m_mesh_shader_program.isValid())
+        if (!m_mesh_shader_program.isValid() ||
+            !validateSampleUniform<HelmetUniforms>(m_renderer, m_mesh_shader_program,
+                                                   damagedHelmetShader::kHelmetParams))
         {
             return false;
         }

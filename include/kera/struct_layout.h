@@ -63,7 +63,9 @@ namespace kera
     }  // namespace detail
 }  // namespace kera
 
-#define KERA_MEMBER(Member) ::kera::detail::makeStructMember<decltype(Type::Member)>(#Member, offsetof(Type, Member))
+#define KERA_MEMBER_AS(Member, ShaderName) \
+    ::kera::detail::makeStructMember<decltype(Type::Member)>(ShaderName, offsetof(Type, Member))
+#define KERA_MEMBER(Member) KERA_MEMBER_AS(Member, #Member)
 
 // Register once at global scope, after the complete type definition.
 // Compiler traits keep this public header independent of the C++ standard library.

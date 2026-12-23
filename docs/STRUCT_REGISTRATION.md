@@ -39,6 +39,11 @@ Each entry records the member's name, byte offset and byte size. Arrays and nest
 structures occupy one entry each. You can omit fields such as padding.
 The full structure size still includes them.
 
+If field names differ, pass the C++ member first and the shader name second.
+For example, `KERA_MEMBER_AS(camera_position, "cameraPosition")` uses
+`cameraPosition` for vertex layouts and uniform checks. Kera still gets the
+offset, size and type from `camera_position`.
+
 Use standard-layout, trivially copyable types. List each selected non-static data
 member once. Bit-fields are unsupported. For template types whose names contain
 commas, introduce a type alias before registration.

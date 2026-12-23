@@ -1252,6 +1252,20 @@ namespace kera
         });
     }
 
+    const SlangReflectionMetadata* VulkanRenderer::getDescriptorSetReflection(DescriptorSetHandle set,
+                                                                              uint32_t& space) const
+    {
+        const auto* descriptor = m_descriptor_sets.get(set);
+        if (!descriptor)
+        {
+            return nullptr;
+        }
+
+        space = descriptor->m_set;
+        const auto* pipeline = m_graphics_pipelines.get(descriptor->m_pipeline);
+        return pipeline ? getShaderProgramReflection(pipeline->m_program) : nullptr;
+    }
+
     const SlangReflectionMetadata* VulkanRenderer::getShaderProgramReflection(ShaderProgramHandle program) const
     {
         const VulkanShaderProgramResource* shader_program = m_shader_programs.get(program);

@@ -695,6 +695,34 @@ namespace
         return storeValidationReport(renderer, report);
     }
 
+    KeraRendererValidationReport validateUniformLayout(const KeraRenderer* renderer, KeraShaderProgramHandle program,
+                                                       KeraStringView name, KeraUniformLayout layout)
+    {
+        if (!renderer || !renderer->renderer)
+        {
+            return {};
+        }
+
+        const auto* reflection =
+            renderer->renderer->getShaderProgramReflection(fromKera<kera::ShaderProgramHandle>(program));
+        return storeValidationReport(renderer, kera::validateUniformLayout(reflection, toString(name), layout));
+    }
+
+    KeraRendererValidationReport validateDescriptorUniformLayout(const KeraRenderer* renderer,
+                                                                 KeraDescriptorSetHandle set, KeraStringView name,
+                                                                 KeraUniformLayout layout)
+    {
+        if (!renderer || !renderer->renderer)
+        {
+            return {};
+        }
+
+        uint32_t space = 0;
+        const auto* reflection =
+            renderer->renderer->getDescriptorSetReflection(fromKera<kera::DescriptorSetHandle>(set), space);
+        return storeValidationReport(renderer, kera::validateUniformLayout(reflection, toString(name), layout, &space));
+    }
+
     int destroyGraphicsPipeline(KeraRenderer* renderer, KeraGraphicsPipelineHandle pipeline)
     {
         return renderer && renderer->renderer &&
@@ -1601,7 +1629,9 @@ namespace
                                   .begin_gpu_timing_scope = beginGpuTimingScope,
                                   .end_gpu_timing_scope = endGpuTimingScope,
                                   .take_completed_gpu_timings = takeCompletedGpuTimings,
-                                  .destroy_gpu_timings = destroyGpuTimings};
+                                  .destroy_gpu_timings = destroyGpuTimings,
+                                  .validate_uniform_layout = validateUniformLayout,
+                                  .validate_descriptor_uniform_layout = validateDescriptorUniformLayout};
 
 }  // namespace
 

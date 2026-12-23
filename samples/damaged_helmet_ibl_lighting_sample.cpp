@@ -135,7 +135,10 @@ namespace kera
             .debug_name = {},
         });
 
-        if (!m_mesh_shader_program.isValid())
+        // The spherical harmonics array currently limits this block to size validation.
+        if (!m_mesh_shader_program.isValid() ||
+            !validateSampleUniform<HelmetUniforms>(m_renderer, m_mesh_shader_program,
+                                                   damagedHelmetIblShader::kHelmetParams))
         {
             return false;
         }
@@ -161,7 +164,9 @@ namespace kera
             .debug_name = {},
         });
 
-        return m_skybox_shader_program.isValid();
+        return m_skybox_shader_program.isValid() &&
+               validateSampleUniform<HelmetUniforms>(m_renderer, m_skybox_shader_program,
+                                                     damagedHelmetIblShader::kHelmetParams);
     }
 
     bool DamagedHelmetIBLLightingSample::loadGltfModelResources()

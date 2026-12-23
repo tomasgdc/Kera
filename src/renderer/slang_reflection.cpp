@@ -340,6 +340,7 @@ namespace kera
             if (direct_binding && direct_binding->isObject())
             {
                 binding.binding = numberItem(*direct_binding, "index");
+                binding.space = numberItem(*direct_binding, "space");
                 binding.count = numberItem(*direct_binding, "count", 1);
                 direct_descriptor_binding = stringItem(*direct_binding, "kind") == "descriptorTableSlot";
             }

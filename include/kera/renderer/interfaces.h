@@ -18,7 +18,7 @@
 
 namespace kera
 {
-    class DescriptorSetWriter;
+    class InternalDescriptorSetWriter;
 
     struct RendererResourceStats
     {
@@ -118,6 +118,10 @@ namespace kera
         virtual ShaderProgramHandle createShaderProgram(const ShaderProgramDesc& desc) = 0;
         virtual ShaderProgramHandle createGraphicsShaderProgram(const GraphicsShaderProgramDesc& desc) = 0;
         virtual const SlangReflectionMetadata* getShaderProgramReflection(ShaderProgramHandle program) const = 0;
+        virtual const SlangReflectionMetadata* getDescriptorSetReflection(DescriptorSetHandle, uint32_t&) const
+        {
+            return nullptr;
+        }
         virtual std::vector<SlangReflectionEntryPoint> getShaderProgramEntryPoints(ShaderProgramHandle program) const;
         virtual std::vector<SlangReflectionBinding> getShaderProgramDescriptorBindings(
             ShaderProgramHandle program) const;
@@ -263,16 +267,16 @@ namespace kera
         RendererResult<GraphicsPipelineHandle> tryCreateGraphicsPipeline(const GraphicsPipelineCreateDesc& desc);
         RendererResult<DescriptorSetHandle> tryCreateDescriptorSet(GraphicsPipelineHandle pipeline);
         RendererResult<DescriptorSetHandle> tryCreateDescriptorSet(GraphicsPipelineHandle pipeline, uint32_t set);
-        DescriptorSetWriter updateDescriptors(DescriptorSetHandle set);
+        InternalDescriptorSetWriter updateDescriptors(DescriptorSetHandle set);
     };
 
-    class DescriptorSetWriter
+    class InternalDescriptorSetWriter
     {
     public:
-        DescriptorSetWriter(IRenderer& renderer, DescriptorSetHandle set) : m_renderer(&renderer), m_set(set) {}
+        InternalDescriptorSetWriter(IRenderer& renderer, DescriptorSetHandle set) : m_renderer(&renderer), m_set(set) {}
 
-        DescriptorSetWriter& uniform(const std::string& name, BufferHandle buffer, std::size_t offset = 0,
-                                     std::size_t range = 0)
+        InternalDescriptorSetWriter& uniform(const std::string& name, BufferHandle buffer, std::size_t offset = 0,
+                                             std::size_t range = 0)
         {
             const bool updated = m_renderer->updateDescriptorSet(m_set, name, buffer, offset, range);
             recordFailure(updated, "uniform buffer", name);
@@ -281,12 +285,12 @@ namespace kera
         }
 
         template <typename UniformT>
-        DescriptorSetWriter& uniform(const std::string& name, BufferHandle buffer, std::size_t offset = 0)
+        InternalDescriptorSetWriter& uniform(const std::string& name, BufferHandle buffer, std::size_t offset = 0)
         {
             return uniform(name, buffer, offset, sizeof(UniformT));
         }
 
-        DescriptorSetWriter& sampledImage(const std::string& name, TextureHandle texture)
+        InternalDescriptorSetWriter& sampledImage(const std::string& name, TextureHandle texture)
         {
             const bool updated = m_renderer->updateDescriptorSet(m_set, name, texture);
             recordFailure(updated, "sampled image", name);
@@ -294,7 +298,7 @@ namespace kera
             return *this;
         }
 
-        DescriptorSetWriter& sampler(const std::string& name, SamplerHandle sampler)
+        InternalDescriptorSetWriter& sampler(const std::string& name, SamplerHandle sampler)
         {
             const bool updated = m_renderer->updateDescriptorSet(m_set, name, sampler);
             recordFailure(updated, "sampler", name);
@@ -345,7 +349,7 @@ namespace kera
         bool m_success = true;
     };
 
-    using DescriptorSetUpdate = DescriptorSetWriter;
+    using DescriptorSetUpdate = InternalDescriptorSetWriter;
 
     inline std::vector<SlangReflectionEntryPoint> IRenderer::getShaderProgramEntryPoints(
         ShaderProgramHandle program) const
@@ -470,9 +474,9 @@ namespace kera
         return RendererResult<DescriptorSetHandle>::success(descriptor_set);
     }
 
-    inline DescriptorSetWriter IRenderer::updateDescriptors(DescriptorSetHandle set)
+    inline InternalDescriptorSetWriter IRenderer::updateDescriptors(DescriptorSetHandle set)
     {
-        return DescriptorSetWriter(*this, set);
+        return InternalDescriptorSetWriter(*this, set);
     }
 
 }  // namespace kera

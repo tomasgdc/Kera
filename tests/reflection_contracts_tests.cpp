@@ -319,6 +319,62 @@ namespace
     };
 }  // namespace
 
+TEST(KeraReflectionContracts, UniformValidationComparesNamesOffsetsSizesAndTypes)
+{
+    kera::SlangReflectionMetadata reflection;
+    auto& binding = reflection.bindings.emplace_back();
+    binding.name = "camera";
+    binding.kind = kera::ESlangReflectionBindingKind::CONSTANT_BUFFER;
+    binding.space = 1;
+    binding.binding = 3;
+    binding.uniform_size = 32;
+    for (const char* name : {"position", "direction"})
+    {
+        auto& member = binding.uniform_members.emplace_back();
+        member.name = name;
+        member.offset = (binding.uniform_members.size() - 1) * 16;
+        member.size = 16;
+        member.shader_type = {kera::EShaderScalarType::FLOAT32, 1, 4};
+    }
+    KeraUniformMemberDesc fields[] = {
+        {{"direction", 9}, 16, 16, 1, 1, 4},
+        {{"position", 8}, 0, 16, 1, 1, 4},
+    };
+    const KeraUniformLayout layout{32, fields, 2};
+    EXPECT_TRUE(kera::validateUniformLayout(&reflection, "camera", layout).ok());
+    EXPECT_TRUE(kera::validateUniformLayout(&reflection, "camera", {32, nullptr, 0}).ok());
+    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "camera", {16, nullptr, 0}).ok());
+    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "camera", {32, nullptr, 2}).ok());
+    EXPECT_FALSE(kera::validateUniformLayout(nullptr, "camera", layout).ok());
+    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "missing", layout).ok());
+    const uint32_t wrong_set = 2;
+    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "camera", layout, &wrong_set).ok());
+
+    fields[0].name = {"extra", 5};
+    fields[1].offset = 16;
+    fields[1].size = 12;
+    fields[1].scalar = 4;
+    const auto report = kera::validateUniformLayout(&reflection, "camera", layout);
+    ASSERT_EQ(report.issues.size(), 5u);
+    EXPECT_EQ(report.issues[0].name, "camera.position");
+    EXPECT_EQ(report.issues[0].set, 1u);
+    EXPECT_EQ(report.issues[0].binding, 3u);
+    EXPECT_NE(report.issues[2].message.find("uint4"), std::string::npos);
+    EXPECT_EQ(report.issues[3].name, "camera.direction");
+    EXPECT_EQ(report.issues[4].name, "camera.extra");
+
+    binding.uniform_members[0].dimensions.push_back({4, 4});
+    const auto array_report = kera::validateUniformLayout(&reflection, "camera", layout);
+    ASSERT_EQ(array_report.issues.size(), 5u);
+    EXPECT_NE(array_report.issues[2].message.find("array"), std::string::npos);
+    reflection.bindings.push_back(binding);
+    reflection.bindings.back().space = 2;
+    reflection.bindings.back().uniform_size = 64;
+    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "camera", {32, nullptr, 0}).ok());
+    const uint32_t second_set = 2;
+    EXPECT_TRUE(kera::validateUniformLayout(&reflection, "camera", {64, nullptr, 0}, &second_set).ok());
+}
+
 TEST(KeraReflectionContracts, BuildsValidatedVertexInputLayoutAndDescriptorUpdates)
 {
     const kera::SlangReflectionMetadata reflection = makeTriangleReflection();

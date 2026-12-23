@@ -189,6 +189,37 @@ namespace kera
     template <BufferElement T>
     using UniformBuffer = TypedBuffer<T, EBufferUsageKind::UNIFORM>;
 
+    namespace detail
+    {
+        template <RegisteredStruct T>
+        struct UniformMembers
+        {
+            KeraUniformMemberDesc fields[StructTraits<T>::member_count]{};
+
+            consteval UniformMembers()
+            {
+                size_t index = 0;
+                for (const auto& member : StructTraits<T>::members)
+                {
+                    const auto type = member.shader_type;
+                    fields[index++] = {stringView(member.name),           member.offset, member.size,
+                                       static_cast<uint8_t>(type.scalar), type.rows,     type.columns};
+                }
+            }
+        };
+
+        template <typename T>
+        KeraUniformLayout uniformLayout() noexcept
+        {
+            if constexpr (RegisteredStruct<T>)
+            {
+                static constexpr UniformMembers<T> kMembers{};
+                return {sizeof(T), kMembers.fields, StructTraits<T>::member_count};
+            }
+            return {sizeof(T), nullptr, 0};
+        }
+    }
+
     struct BufferDesc
     {
         size_t size = 0;
@@ -791,6 +822,19 @@ namespace kera
                              : KeraRendererValidationReport{};
         }
 
+        template <BufferElement T>
+        KeraRendererValidationReport validateUniformLayout(KeraShaderProgramHandle program,
+                                                           const char* name) const noexcept
+        {
+            if (!isValid() || !KERA_RENDERER_API_HAS_MEMBER(m_api, validate_uniform_layout))
+            {
+                static constexpr KeraRendererValidationIssue kUnavailable{
+                    stringView("Uniform layout validation is unavailable."), {}, 0, 0};
+                return {&kUnavailable, 1};
+            }
+            return m_api->validate_uniform_layout(m_renderer, program, stringView(name), detail::uniformLayout<T>());
+        }
+
         bool destroyGraphicsPipeline(KeraGraphicsPipelineHandle pipeline) noexcept
         {
             return isValid() && m_api->destroy_graphics_pipeline(m_renderer, pipeline) != 0;
@@ -996,12 +1040,28 @@ namespace kera
         template <BufferElement T>
         DescriptorSetWriter& uniform(const char* name, UniformBuffer<T> buffer, size_t offset = 0) noexcept
         {
-            return uniform(name, buffer.handle, offset, sizeof(T));
+            return uniform<T>(name, buffer.handle, offset);
         }
 
         template <typename UniformT>
         DescriptorSetWriter& uniform(const char* name, KeraBufferHandle buffer, size_t offset = 0) noexcept
         {
+            if (!m_success)
+            {
+                return *this;
+            }
+
+            const auto* api = m_renderer->api();
+            if (KERA_RENDERER_API_HAS_MEMBER(api, validate_descriptor_uniform_layout))
+            {
+                m_report = api->validate_descriptor_uniform_layout(m_renderer->native(), m_set, stringView(name),
+                                                                   detail::uniformLayout<UniformT>());
+                if (m_report.issue_count)
+                {
+                    m_success = false;
+                    return *this;
+                }
+            }
             return uniform(name, buffer, offset, sizeof(UniformT));
         }
 
@@ -1019,6 +1079,11 @@ namespace kera
             return *this;
         }
 
+        KeraRendererValidationReport validationReport() const noexcept
+        {
+            return m_report;
+        }
+
         bool ok() const noexcept
         {
             return m_success;
@@ -1028,6 +1093,7 @@ namespace kera
         Renderer* m_renderer;
         KeraDescriptorSetHandle m_set;
         bool m_success = true;
+        KeraRendererValidationReport m_report{};
     };
 
     inline DescriptorSetWriter Renderer::updateDescriptors(KeraDescriptorSetHandle set) noexcept

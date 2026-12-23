@@ -10,11 +10,11 @@ namespace kera
 {
     enum class EShaderScalarType : uint8_t
     {
-        UNKNOWN,
-        FLOAT32,
-        FLOAT64,
-        INT32,
-        UINT32
+        UNKNOWN = 0,
+        FLOAT32 = 1,
+        FLOAT64 = 2,
+        INT32 = 3,
+        UINT32 = 4
     };
 
     // Logical dimensions only. Matrix storage order and padding depend on the host type.

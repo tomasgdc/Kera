@@ -167,6 +167,49 @@ TEST(KeraRendererPublicApi, TypedUniformBuffersUseElementSizeAndSlotCount)
     EXPECT_TRUE(renderer.uploadUniformBuffer(buffer, {}, PublicVertex{}));
 }
 
+TEST(KeraRendererPublicApi, TypedUniformValidationPrecedesDescriptorWrites)
+{
+    KeraRendererApiV1 api{};
+    api.struct_size = sizeof(api);
+    api.destroy = +[](KeraRenderer*) {};
+    api.validate_uniform_layout =
+        +[](const KeraRenderer*, KeraShaderProgramHandle, KeraStringView, KeraUniformLayout layout)
+    {
+        EXPECT_EQ(layout.size, sizeof(PublicVertex));
+        EXPECT_EQ(layout.member_count, 2u);
+        EXPECT_STREQ(layout.members[1].name.data, "color");
+        EXPECT_EQ(layout.members[1].offset, offsetof(PublicVertex, color));
+        EXPECT_EQ(layout.members[1].columns, 3u);
+        return KeraRendererValidationReport{};
+    };
+    api.validate_descriptor_uniform_layout =
+        +[](const KeraRenderer*, KeraDescriptorSetHandle, KeraStringView, KeraUniformLayout layout)
+    {
+        static constexpr KeraRendererValidationIssue kIssue{{"mismatch", 8}, {}, 0, 0};
+        return layout.member_count ? KeraRendererValidationReport{&kIssue, 1} : KeraRendererValidationReport{};
+    };
+    api.update_descriptor_buffer =
+        +[](KeraRenderer* renderer, KeraDescriptorSetHandle, KeraStringView, KeraBufferHandle, size_t, size_t)
+    {
+        ++*reinterpret_cast<int*>(renderer);
+        return 1;
+    };
+    int writes = 0;
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&writes), &api);
+    EXPECT_EQ(renderer.validateUniformLayout<PublicVertex>({}, "params").issue_count, 0u);
+    auto writer = renderer.updateDescriptors({});
+    writer.uniform("params", kera::UniformBuffer<PublicVertex>{});
+    EXPECT_FALSE(writer.ok());
+    EXPECT_EQ(writer.validationReport().issue_count, 1u);
+    EXPECT_EQ(writes, 0);
+    EXPECT_TRUE(renderer.updateDescriptors({}).uniform("params", kera::UniformBuffer<float>{}).ok());
+    EXPECT_EQ(writes, 1);
+    api.struct_size = KERA_RENDERER_API_V1_SIZE_THROUGH(destroy_gpu_timings);
+    EXPECT_EQ(renderer.validateUniformLayout<PublicVertex>({}, "params").issue_count, 1u);
+    EXPECT_TRUE(renderer.updateDescriptors({}).uniform<PublicVertex>("params", KeraBufferHandle{}).ok());
+    EXPECT_EQ(writes, 2);
+}
+
 TEST(KeraRendererPublicApi, BufferDescriptorsAndFunctionTableAreAbiStable)
 {
     const KeraStringView debug_name{

@@ -379,6 +379,8 @@ namespace kera
         ShaderProgramHandle createShaderProgram(const ShaderProgramDesc& desc) override;
         ShaderProgramHandle createGraphicsShaderProgram(const GraphicsShaderProgramDesc& desc) override;
         const SlangReflectionMetadata* getShaderProgramReflection(ShaderProgramHandle program) const override;
+        const SlangReflectionMetadata* getDescriptorSetReflection(DescriptorSetHandle set,
+                                                                  uint32_t& space) const override;
         std::vector<SlangReflectionEntryPoint> getShaderProgramEntryPoints(ShaderProgramHandle program) const override;
         std::vector<SlangReflectionBinding> getShaderProgramDescriptorBindings(
             ShaderProgramHandle program) const override;
