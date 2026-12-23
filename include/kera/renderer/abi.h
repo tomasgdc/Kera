@@ -386,6 +386,23 @@ extern "C"
         size_t issue_count;
     } KeraRendererValidationReport;
 
+    typedef struct KeraUniformMemberDesc
+    {
+        KeraStringView name;
+        size_t offset;
+        size_t size;
+        uint8_t scalar; /* 0 unknown, 1 float32, 2 float64, 3 int32, 4 uint32 */
+        uint8_t rows;
+        uint8_t columns;
+    } KeraUniformMemberDesc;
+
+    typedef struct KeraUniformLayout
+    {
+        size_t size;
+        const KeraUniformMemberDesc* members;
+        size_t member_count; /* Zero requests size-only validation. */
+    } KeraUniformLayout;
+
     typedef struct KeraGltfMaterialTextures
     {
         KeraTextureHandle base_color;
@@ -687,6 +704,13 @@ extern "C"
         int (*end_gpu_timing_scope)(KeraRenderer* renderer, KeraFrameHandle frame, uint32_t scope_id);
         int (*take_completed_gpu_timings)(KeraRenderer* renderer, KeraGpuTimingFrameList* out_timings);
         void (*destroy_gpu_timings)(KeraRenderer* renderer, KeraGpuTimingFrameList* timings);
+        KeraRendererValidationReport (*validate_uniform_layout)(const KeraRenderer* renderer,
+                                                                KeraShaderProgramHandle program, KeraStringView name,
+                                                                KeraUniformLayout layout);
+        KeraRendererValidationReport (*validate_descriptor_uniform_layout)(const KeraRenderer* renderer,
+                                                                           KeraDescriptorSetHandle set,
+                                                                           KeraStringView name,
+                                                                           KeraUniformLayout layout);
     } KeraRendererApiV1;
 
 #define KERA_RENDERER_API_V1_SIZE_THROUGH(member) \
