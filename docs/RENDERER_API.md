@@ -196,8 +196,7 @@ lists the issues. The writer skips that write and the rest of the chain.
 Earlier writes remain in effect.
 
 Copy any messages you need before the next validation call on the same renderer
-or before destroying it. See [ABI compatibility](RENDERER_ABI.md#uniform-layout-validation)
-for behavior with older renderer versions.
+or before destroying it.
 
 ## Resources And Frames
 

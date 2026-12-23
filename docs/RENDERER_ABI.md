@@ -47,13 +47,9 @@ checks and rejects invalid layouts.
 
 ## Uniform layout validation
 
-Older V1 function tables may lack one or both uniform validation callbacks.
-Use `KERA_RENDERER_API_HAS_MEMBER` to check each callback before calling it.
-
-- If `validate_uniform_layout` is missing, `Renderer::validateUniformLayout<T>()`
-  reports that validation is unavailable.
-- If `validate_descriptor_uniform_layout` is missing, the descriptor writer
-  proceeds without checking the layout.
+Use `validate_uniform_layout` to check a uniform block against a shader program.
+Use `validate_descriptor_uniform_layout` to check it against a descriptor set
+before writing to that set.
 
 Keep the member descriptors and their names alive until the callback returns.
 
