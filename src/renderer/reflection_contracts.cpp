@@ -440,22 +440,174 @@ namespace kera
         return binding;
     }
 
-    bool validateReflectedUniformSize(const SlangReflectionBinding& binding, std::size_t expected_size)
+    namespace
     {
-        if (binding.uniform_size == 0)
+        std::string uniformTypeLabel(ShaderDataType type)
         {
-            return true;
+            std::string label;
+            switch (type.scalar)
+            {
+                case EShaderScalarType::FLOAT32:
+                    label = "float";
+                    break;
+                case EShaderScalarType::FLOAT64:
+                    label = "double";
+                    break;
+                case EShaderScalarType::INT32:
+                    label = "int";
+                    break;
+                case EShaderScalarType::UINT32:
+                    label = "uint";
+                    break;
+                default:
+                    return "unknown";
+            }
+            if (type.rows > 1)
+            {
+                label += std::to_string(type.rows) + "x";
+            }
+
+            if (type.columns > 1 || type.rows > 1)
+            {
+                label += std::to_string(type.columns);
+            }
+            return label;
+        }
+    }  // namespace
+
+    RendererValidationReport validateUniformLayout(const SlangReflectionMetadata* reflection, const std::string& name,
+                                                   KeraUniformLayout layout, const uint32_t* space)
+    {
+        RendererValidationReport report;
+        // Slang reflection supplies the expected layout for this shader.
+        if (!reflection)
+        {
+            report.addIssue("Shader reflection is unavailable for uniform '" + name + "'.", 0, 0, name);
+            return report;
         }
 
-        if (binding.uniform_size != expected_size)
+        // Descriptor writes supply a set number. Program preflight searches all sets.
+        const SlangReflectionBinding* binding = nullptr;
+        for (const auto& candidate : reflection->bindings)
         {
-            Logger::getInstance().error("Shader reflection uniform binding '" + binding.name + "' has size " +
-                                        std::to_string(binding.uniform_size) + ", but the C++ struct is " +
-                                        std::to_string(expected_size) + " bytes.");
-            return false;
+            if (candidate.name != name || (space && candidate.space != *space))
+            {
+                continue;
+            }
+
+            // A second match leaves no unique layout to validate against.
+            if (binding)
+            {
+                report.addIssue("Ambiguous uniform binding '" + name + "'.", candidate.space, candidate.binding, name);
+                return report;
+            }
+            binding = &candidate;
         }
 
-        return true;
+        // Only constant buffers and parameter blocks can describe uniform data.
+        if (!binding || (binding->kind != ESlangReflectionBindingKind::CONSTANT_BUFFER &&
+                         binding->kind != ESlangReflectionBindingKind::PARAMETER_BLOCK))
+        {
+            report.addIssue("No reflected uniform binding named '" + name + "' in the requested layout.",
+                            space ? *space : 0, binding ? binding->binding : 0, name);
+            return report;
+        }
+
+        // Identify the whole buffer or a specific field, such as camera.position.
+        const auto issue = [&](std::string_view field, const std::string& message)
+        {
+            const auto path = field.empty() ? name : name + "." + std::string(field);
+            report.addIssue("Uniform '" + path + "': " + message, binding->space, binding->binding, path);
+        };
+
+        // Collect byte mismatches so one report can explain multiple layout problems.
+        const auto compare = [&](std::string_view field, const char* property, size_t expected, size_t actual)
+        {
+            if (expected != actual)
+                issue(field, std::string(property) + " expected " + std::to_string(expected) + " bytes, C++ has " +
+                                 std::to_string(actual) + " bytes.");
+        };
+
+        // Compare the full buffer size, including padding. Zero means Slang supplied no size.
+        if (!binding->uniform_size)
+        {
+            issue({}, "shader size is unavailable.");
+        }
+        else
+        {
+            compare({}, "size", binding->uniform_size, layout.size);
+        }
+
+        // Unregistered C++ types request only the size check.
+        if (!layout.member_count)
+        {
+            return report;
+        }
+
+        // Once the caller requests field checks, both layouts must provide member metadata.
+        if (!layout.members || binding->uniform_members.empty())
+        {
+            issue({}, "member metadata is unavailable.");
+            return report;
+        }
+
+        // Borrow the C++ descriptors and respect each name's explicit length.
+        const std::span fields(layout.members, layout.member_count);
+        const auto field_name = [](const KeraUniformMemberDesc& field)
+        { return field.name.data ? std::string_view(field.name.data, field.name.size) : std::string_view{}; };
+
+        // Match by name so registration order can differ from shader declaration order.
+        for (const auto& shader : binding->uniform_members)
+        {
+            const auto matches = [&](const auto& field) { return field_name(field) == shader.name; };
+            const auto host = std::find_if(fields.begin(), fields.end(), matches);
+            if (host == fields.end())
+            {
+                issue(shader.name, "missing from C++ registration.");
+                continue;
+            }
+
+            // Report duplicate names, then use the first match for the remaining checks.
+            if (std::find_if(host + 1, fields.end(), matches) != fields.end())
+            {
+                issue(shader.name, "duplicate C++ registration.");
+            }
+
+            // Equal total sizes can hide reordered fields or different padding.
+            compare(shader.name, "offset", shader.offset, host->offset);
+            compare(shader.name, "size", shader.size, host->size);
+
+            // Flat C++ metadata cannot verify array strides or nested member layouts.
+            if (!shader.dimensions.empty() || !shader.members.empty())
+            {
+                issue(shader.name, "array and nested structure validation is unsupported.");
+                continue;
+            }
+
+            // Equal byte sizes can still represent different scalar types or matrix shapes.
+            const ShaderDataType actual{static_cast<EShaderScalarType>(host->scalar), host->rows, host->columns};
+            if (shader.shader_type.scalar == EShaderScalarType::UNKNOWN)
+            {
+                issue(shader.name, "shader type is unavailable.");
+            }
+            else if (actual != shader.shader_type)
+            {
+                issue(shader.name, "expected " + uniformTypeLabel(shader.shader_type) + ", C++ has " +
+                                       uniformTypeLabel(actual) + ".");
+            }
+        }
+
+        // Check the reverse direction for C++ fields the shader never declares.
+        for (const auto& field : fields)
+        {
+            const auto key = field_name(field);
+            if (std::none_of(binding->uniform_members.begin(), binding->uniform_members.end(),
+                             [&](const auto& shader) { return shader.name == key; }))
+            {
+                issue(key, "registered C++ field is absent from the shader.");
+            }
+        }
+        return report;
     }
 
     VertexInputLayoutBuildResult buildValidatedVertexInputLayout(const SlangReflectionMetadata& reflection,
