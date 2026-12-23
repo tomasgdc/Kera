@@ -26,12 +26,48 @@
 
 namespace
 {
+    struct SponzaSceneUniforms
+    {
+        glm::mat4 model;
+        glm::mat4 normal_matrix;
+        glm::mat4 view;
+        glm::mat4 projection;
+        glm::mat4 light_view;
+        glm::mat4 light_projection;
+        glm::vec4 camera_position;
+        glm::vec4 light_direction_shadow_bias;
+        glm::vec4 base_color_factor;
+        glm::vec4 emissive_factor_normal_scale;
+        glm::vec4 metallic_roughness_occlusion;
+        glm::vec4 alpha_mode_cutoff_double_sided;
+    };
+
+    struct SponzaShadowUniforms
+    {
+        glm::mat4 model;
+        glm::mat4 light_view;
+        glm::mat4 light_projection;
+        glm::vec4 alpha_mode_cutoff_base_alpha;
+    };
+
     struct SceneVertex
     {
         glm::vec3 position;
         glm::vec3 color;
     };
 }  // namespace
+
+KERA_STRUCT(SponzaSceneUniforms, KERA_MEMBER(model), KERA_MEMBER_AS(normal_matrix, "normalMatrix"), KERA_MEMBER(view),
+            KERA_MEMBER(projection), KERA_MEMBER_AS(light_view, "lightView"),
+            KERA_MEMBER_AS(light_projection, "lightProjection"), KERA_MEMBER_AS(camera_position, "cameraPosition"),
+            KERA_MEMBER_AS(light_direction_shadow_bias, "lightDirectionShadowBias"),
+            KERA_MEMBER_AS(base_color_factor, "baseColorFactor"),
+            KERA_MEMBER_AS(emissive_factor_normal_scale, "emissiveFactorNormalScale"),
+            KERA_MEMBER_AS(metallic_roughness_occlusion, "metallicRoughnessOcclusion"),
+            KERA_MEMBER_AS(alpha_mode_cutoff_double_sided, "alphaModeCutoffDoubleSided"));
+KERA_STRUCT(SponzaShadowUniforms, KERA_MEMBER(model), KERA_MEMBER_AS(light_view, "lightView"),
+            KERA_MEMBER_AS(light_projection, "lightProjection"),
+            KERA_MEMBER_AS(alpha_mode_cutoff_base_alpha, "alphaModeCutoffBaseAlpha"));
 
 KERA_SHADER_TYPE(glm::vec3, FLOAT32, 1, 3);
 KERA_STRUCT(SceneVertex, KERA_MEMBER(position), KERA_MEMBER(color));
@@ -40,29 +76,6 @@ namespace kera
 {
     namespace
     {
-        struct SponzaSceneUniforms
-        {
-            glm::mat4 model;
-            glm::mat4 normal_matrix;
-            glm::mat4 view;
-            glm::mat4 projection;
-            glm::mat4 light_view;
-            glm::mat4 light_projection;
-            glm::vec4 camera_position;
-            glm::vec4 light_direction_shadow_bias;
-            glm::vec4 base_color_factor;
-            glm::vec4 emissive_factor_normal_scale;
-            glm::vec4 metallic_roughness_occlusion;
-            glm::vec4 alpha_mode_cutoff_double_sided;
-        };
-
-        struct SponzaShadowUniforms
-        {
-            glm::mat4 model;
-            glm::mat4 light_view;
-            glm::mat4 light_projection;
-            glm::vec4 alpha_mode_cutoff_base_alpha;
-        };
 
         constexpr const char* kShaderPath = "shaders/multi_pass.slang";
         constexpr const char* kCaptureName = "Multi-Pass Scene Colour";
@@ -508,6 +521,13 @@ namespace kera
         if (!m_sponza_scene_shader_program.isValid() || !m_sponza_shadow_shader_program.isValid())
         {
             sampleLogError("Failed to create Attachment Playground Sponza shader programs.");
+            return false;
+        }
+        if (!validateSampleUniform<SponzaSceneUniforms>(m_renderer, m_sponza_scene_shader_program,
+                                                        multiPassSponzaShader::kSceneParams) ||
+            !validateSampleUniform<SponzaShadowUniforms>(m_renderer, m_sponza_shadow_shader_program,
+                                                         multiPassSponzaShader::kShadowParams))
+        {
             return false;
         }
 

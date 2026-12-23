@@ -27,11 +27,25 @@ namespace kera
     void sampleLogInfo(const std::string& message);
     void sampleLogWarning(const std::string& message);
     void sampleLogError(const std::string& message);
+
+    template <BufferElement T>
+    bool validateSampleUniform(const Renderer& renderer, ShaderProgramHandle program, const char* name)
+    {
+        const auto report = renderer.validateUniformLayout<T>(program, name);
+        for (size_t i = 0; i < report.issue_count; ++i)
+        {
+            keraLog(KERA_LOG_LEVEL_ERROR, report.issues[i].message);
+        }
+        return report.issue_count == 0;
+    }
+
     const std::array<FullscreenTriangleVertex, 3>& fullscreenTriangleVertices();
     const std::array<uint16_t, 3>& fullscreenTriangleIndices();
 
 }  // namespace kera
 
 KERA_SHADER_TYPE(glm::vec2, FLOAT32, 1, 2);
+KERA_SHADER_TYPE(glm::vec4, FLOAT32, 1, 4);
+KERA_SHADER_TYPE(glm::mat4, FLOAT32, 4, 4);
 KERA_STRUCT(kera::FullscreenTriangleVertex, KERA_MEMBER(position), KERA_MEMBER(uv));
 KERA_STRUCT(kera::GltfVertex, KERA_MEMBER(position), KERA_MEMBER(normal), KERA_MEMBER(uv), KERA_MEMBER(tangent));

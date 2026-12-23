@@ -15,6 +15,21 @@
 namespace kera
 {
 
+    struct DamagedHelmetUniforms
+    {
+        glm::mat4 model;
+        glm::mat4 view;
+        glm::mat4 projection;
+        glm::vec4 camera_position;
+        glm::vec4 light_direction_ambient;
+        glm::vec4 base_color_factor;
+        glm::vec4 emissive_factor_normal_scale;
+        glm::vec4 metallic_roughness_occlusion;
+        glm::vec4 alpha_mode_cutoff_reflection_exposure;
+        glm::vec4 debug_view_gamma;
+        glm::vec4 padding2;
+    };
+
     class DamagedHelmetSample : public Sample
     {
     public:
@@ -30,20 +45,7 @@ namespace kera
         ClearColorValue getClearColor() const override;
 
     private:
-        struct HelmetUniforms
-        {
-            glm::mat4 model;
-            glm::mat4 view;
-            glm::mat4 projection;
-            glm::vec4 camera_position;
-            glm::vec4 light_direction_ambient;
-            glm::vec4 base_color_factor;
-            glm::vec4 emissive_factor_normal_scale;
-            glm::vec4 metallic_roughness_occlusion;
-            glm::vec4 alpha_mode_cutoff_reflection_exposure;
-            glm::vec4 debug_view_gamma;
-            glm::vec4 padding2;
-        };
+        using HelmetUniforms = DamagedHelmetUniforms;
 
         bool createShaderPrograms();
         bool loadGltfModelResources();
@@ -76,3 +78,12 @@ namespace kera
     };
 
 }  // namespace kera
+
+KERA_STRUCT(kera::DamagedHelmetUniforms, KERA_MEMBER(model), KERA_MEMBER(view), KERA_MEMBER(projection),
+            KERA_MEMBER_AS(camera_position, "cameraPosition"),
+            KERA_MEMBER_AS(light_direction_ambient, "lightDirectionAmbient"),
+            KERA_MEMBER_AS(base_color_factor, "baseColorFactor"),
+            KERA_MEMBER_AS(emissive_factor_normal_scale, "emissiveFactorNormalScale"),
+            KERA_MEMBER_AS(metallic_roughness_occlusion, "metallicRoughnessOcclusion"),
+            KERA_MEMBER_AS(alpha_mode_cutoff_reflection_exposure, "alphaModeCutoffReflectionExposure"),
+            KERA_MEMBER_AS(debug_view_gamma, "debugViewGamma"), KERA_MEMBER(padding2));

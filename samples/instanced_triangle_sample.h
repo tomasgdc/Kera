@@ -4,6 +4,7 @@
 #pragma once
 
 #include "kera/renderer/api.h"
+#include "sample_utils.h"
 #include "samples.h"
 
 #include <glm/mat4x4.hpp>
@@ -13,6 +14,12 @@
 
 namespace kera
 {
+
+    struct InstancedTriangleUniforms
+    {
+        glm::mat4 projection;
+        glm::mat4 view;
+    };
 
     class InstancedTriangleSample : public Sample
     {
@@ -25,11 +32,7 @@ namespace kera
         void cleanup() override;
 
     private:
-        struct Uniforms
-        {
-            glm::mat4 projection;
-            glm::mat4 view;
-        };
+        using Uniforms = InstancedTriangleUniforms;
 
         bool createShaderProgram();
         bool createGeometry();
@@ -48,3 +51,5 @@ namespace kera
     };
 
 }  // namespace kera
+
+KERA_STRUCT(kera::InstancedTriangleUniforms, KERA_MEMBER(projection), KERA_MEMBER(view));

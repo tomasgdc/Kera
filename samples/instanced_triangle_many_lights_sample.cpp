@@ -15,6 +15,17 @@
 #include <string>
 #include <vector>
 
+namespace
+{
+    struct GeometryUniforms
+    {
+        glm::mat4 projection;
+        glm::mat4 view;
+    };
+}
+
+KERA_STRUCT(GeometryUniforms, KERA_MEMBER(projection), KERA_MEMBER(view));
+
 namespace kera
 {
 
@@ -30,12 +41,6 @@ namespace kera
         struct InstanceData
         {
             glm::mat4 model_matrix;
-        };
-
-        struct GeometryUniforms
-        {
-            glm::mat4 projection;
-            glm::mat4 view;
         };
 
         struct LightData
@@ -113,7 +118,9 @@ namespace kera
             .debug_name = {},
         });
 
-        if (!m_geometry_shader_program.isValid())
+        if (!m_geometry_shader_program.isValid() ||
+            !validateSampleUniform<GeometryUniforms>(m_renderer, m_geometry_shader_program,
+                                                     manyLightsShader::kGeometryParams))
         {
             return false;
         }
@@ -126,7 +133,10 @@ namespace kera
             .debug_name = {},
         });
 
-        return m_lighting_shader_program.isValid();
+        // LightingUniforms contains an array of LightData, so only its total size is checked.
+        return m_lighting_shader_program.isValid() &&
+               validateSampleUniform<LightingUniforms>(m_renderer, m_lighting_shader_program,
+                                                       manyLightsShader::kLightingParams);
     }
 
     bool InstancedTriangleManyLightsSample::createGeometry()
