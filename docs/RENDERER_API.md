@@ -147,6 +147,58 @@ successful allocation once with `renderer.destroyBuffer(buffer)` when finished,
 including on partial initialization failure. Copies refer to the same allocation.
 Use `.handle` for APIs that accept only raw handles.
 
+## Uniform layout validation
+
+Kera compares `sizeof(T)` with the size of the shader's uniform block, including
+padding. Register the struct at global scope to check individual fields.
+For example, the Instanced Triangle shader expects two matrices in `globalParams`.
+
+```cpp
+struct Camera
+{
+    float projection[4][4];
+    float view[4][4];
+};
+KERA_STRUCT(Camera, KERA_MEMBER(projection), KERA_MEMBER(view));
+```
+
+Once the shader compiles, call `validateUniformLayout<T>()` to catch mismatches
+before creating a pipeline. The check passes when `report.issue_count` is zero.
+
+```cpp
+const auto report = renderer.validateUniformLayout<Camera>(program, "globalParams");
+for (size_t i = 0; i < report.issue_count; ++i)
+{
+    keraLog(KERA_LOG_LEVEL_ERROR, report.issues[i].message);
+}
+```
+
+Kera matches registered fields by name and checks their byte offsets, sizes,
+scalar types and dimensions. Register fields in any order. Omit padding fields
+and use [`KERA_MEMBER_AS`](STRUCT_REGISTRATION.md) when names differ.
+
+Unregistered types get a size check only. Field validation rejects unknown
+types, shader arrays and nested structs. It checks matrix dimensions but
+cannot detect a row-major versus column-major mismatch.
+
+### Descriptor writes
+
+The overload you choose determines whether Kera checks the layout before writing.
+
+| Call | Layout check |
+| --- | --- |
+| `writer.uniform("globalParams", cameraBuffer)` | Infers `Camera` from `UniformBuffer<Camera>` |
+| `writer.uniform<Camera>("globalParams", handle)` | Uses the explicit `Camera` type |
+| `writer.uniform("globalParams", handle, offset, range)` | Skips layout validation |
+
+On a mismatch, `writer.ok()` returns `false` and `writer.validationReport()`
+lists the issues. The writer skips that write and the rest of the chain.
+Earlier writes remain in effect.
+
+Copy any messages you need before the next validation call on the same renderer
+or before destroying it. See [ABI compatibility](RENDERER_ABI.md#uniform-layout-validation)
+for behavior with older renderer versions.
+
 ## Resources And Frames
 
 The public API covers the sample path:
