@@ -712,7 +712,11 @@ namespace
                                                                  KeraDescriptorSetHandle set, KeraStringView name,
                                                                  KeraUniformLayout layout)
     {
-        if (!renderer || !renderer->renderer) return {};
+        if (!renderer || !renderer->renderer)
+        {
+            return {};
+        }
+
         uint32_t space = 0;
         const auto* reflection =
             renderer->renderer->getDescriptorSetReflection(fromKera<kera::DescriptorSetHandle>(set), space);
