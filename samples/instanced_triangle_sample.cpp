@@ -149,10 +149,9 @@ namespace kera
                 return false;
             }
 
-            const std::size_t uniform_offset = m_renderer.getUniformRingBufferSlotOffset(m_uniform_buffer.handle, slot);
-            if (!m_renderer.updateDescriptors(descriptor_set)
-                     .uniform(instancedTriangleShader::kGlobalParams, m_uniform_buffer, uniform_offset)
-                     .ok())
+            if (!checkDescriptorUpdate(
+                    m_renderer.updateDescriptors(descriptor_set)
+                        .uniformSlot(instancedTriangleShader::kGlobalParams, m_uniform_buffer, slot)))
             {
                 return false;
             }
@@ -227,13 +226,11 @@ namespace kera
                 }
 
                 uint32_t uniform_buffer_slot = m_renderer.getUniformRingBufferSlot(m_uniform_buffer.handle, frame);
-                const std::size_t uniform_offset =
-                    m_renderer.getUniformRingBufferSlotOffset(m_uniform_buffer.handle, uniform_buffer_slot);
+                if (uniform_buffer_slot >= m_uniform_descriptor_sets.size()) return;
 
                 DescriptorSetHandle uniform_descriptor_set = m_uniform_descriptor_sets[uniform_buffer_slot];
-                if (!m_renderer.updateDescriptors(uniform_descriptor_set)
-                         .uniform(instancedTriangleShader::kGlobalParams, m_uniform_buffer, uniform_offset)
-                         .ok())
+                if (!checkDescriptorUpdate(m_renderer.updateDescriptors(uniform_descriptor_set, frame)
+                                               .uniform(instancedTriangleShader::kGlobalParams, m_uniform_buffer)))
                 {
                     sampleLogError("Failed to update instanced triangle uniform descriptor.");
                     return;
