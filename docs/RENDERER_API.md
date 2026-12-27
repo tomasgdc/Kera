@@ -86,14 +86,25 @@ KeraRendererValidationReport report =
 
 Descriptor set layouts are derived from reflected descriptor names, kinds, sets, and bindings.
 
-Descriptors are updated only by reflected shader variable name:
+Bind resources by shader variable name. Pass the same `frame` you used for
+the upload so Kera selects the correct offset for a typed uniform buffer.
 
 ```cpp
-renderer.updateDescriptors(descriptorSet)
-    .uniform<Uniforms>("globalParams", uniformBuffer)
+auto update = renderer.updateDescriptors(descriptorSet, frame)
+    .uniform("globalParams", camera)
     .sampledImage("sceneTexture", texture)
     .sampler("sceneSampler", sampler);
+
+if (!update.ok())
+{
+    const auto& issue = update.validationReport().issues[0];
+    keraLog(KERA_LOG_LEVEL_ERROR, issue.message);
+    return; // Skip the draw.
+}
 ```
+
+`issue.name` identifies the failed binding. Earlier writes still apply.
+Read the report before the next validation, while the writer and names are alive.
 
 ## Typed buffers
 
@@ -130,17 +141,19 @@ copyable values. Creating a buffer does not require structure registration.
 auto camera = renderer.createUniformBuffer<Uniforms>(); // Three ring slots by default
 if (camera.isValid() && renderer.uploadUniformBuffer(camera, frame, uniforms))
 {
-    const auto slot = renderer.getUniformRingBufferSlot(camera.handle, frame);
-    const auto offset = renderer.getUniformRingBufferSlotOffset(camera.handle, slot);
-    const bool updated = renderer.updateDescriptors(descriptorSet)
-        .uniform("globalParams", camera, offset).ok();
+    const bool updated = renderer.updateDescriptors(descriptorSet, frame)
+        .uniform("globalParams", camera).ok();
     // Check updated before drawing with this descriptor set.
 }
 ```
 
-Pass a slot count to `createUniformBuffer<Uniforms>(slotCount)` to override
-the default. For uniform buffers, `count` is the number of ring slots.
-Uploads and descriptor ranges use `sizeof(Uniforms)`.
+Pass the slot count to `createUniformBuffer<Uniforms>(slotCount)`; `camera.count`
+reports it. Uploads and bindings use `sizeof(Uniforms)`.
+
+Choose a descriptor set the GPU is no longer using.
+Raw handles and frameless writes default to offset zero. Explicit byte offsets
+take precedence. To prepare sets ahead of time, use
+`.uniformSlot("globalParams", camera, slot)`.
 
 Typed handles follow the same lifetime rules as raw handles. Release each
 successful allocation once with `renderer.destroyBuffer(buffer)` when finished,
