@@ -6,6 +6,8 @@
 #include "kera/renderer/abi.h"
 #include "kera/struct_layout.h"
 
+#include <string.h>
+
 #include <cstddef>
 
 #ifdef __cplusplus
@@ -469,11 +471,16 @@ namespace kera
                 m_api->destroy(m_renderer);
             }
             m_renderer = nullptr;
+            clearLayoutCache();
         }
 
         void shutdown() noexcept
         {
-            if (isValid()) m_api->shutdown(m_renderer);
+            clearLayoutCache();
+            if (isValid())
+            {
+                m_api->shutdown(m_renderer);
+            }
         }
 
         KeraExtent2D getDrawableExtent() const noexcept
@@ -498,27 +505,42 @@ namespace kera
 
         void shutdownUi() noexcept
         {
-            if (isValid()) m_api->shutdown_ui(m_renderer);
+            if (isValid())
+            {
+                m_api->shutdown_ui(m_renderer);
+            }
         }
 
         void handleUiEvent(const void* event) noexcept
         {
-            if (isValid()) m_api->handle_ui_event(m_renderer, event);
+            if (isValid())
+            {
+                m_api->handle_ui_event(m_renderer, event);
+            }
         }
 
         void beginUi() noexcept
         {
-            if (isValid()) m_api->begin_ui(m_renderer);
+            if (isValid())
+            {
+                m_api->begin_ui(m_renderer);
+            }
         }
 
         void endUi() noexcept
         {
-            if (isValid()) m_api->end_ui(m_renderer);
+            if (isValid())
+            {
+                m_api->end_ui(m_renderer);
+            }
         }
 
         void renderUi(KeraFrameHandle frame) noexcept
         {
-            if (isValid()) m_api->render_ui(m_renderer, frame);
+            if (isValid())
+            {
+                m_api->render_ui(m_renderer, frame);
+            }
         }
 
         bool isUiAvailable() const noexcept
@@ -528,7 +550,10 @@ namespace kera
 
         KeraShaderProgramHandle createGraphicsShaderProgram(const GraphicsShaderProgramDesc& desc) noexcept
         {
-            if (!isValid()) return {};
+            if (!isValid())
+            {
+                return {};
+            }
             const auto abi_desc = desc.view();
             return m_api->create_graphics_shader_program(m_renderer, &abi_desc);
         }
@@ -540,7 +565,10 @@ namespace kera
 
         KeraBufferHandle createBuffer(const BufferDesc& desc) noexcept
         {
-            if (!isValid()) return {};
+            if (!isValid())
+            {
+                return {};
+            }
             const auto abi_desc = desc.view();
             return m_api->create_buffer(m_renderer, &abi_desc);
         }
@@ -592,7 +620,10 @@ namespace kera
         template <BufferElement T>
         UniformBuffer<T> createUniformBuffer(uint32_t slot_count = 3) noexcept
         {
-            if (!slot_count) return {};
+            if (!slot_count)
+            {
+                return {};
+            }
             const auto handle = createUniformRingBuffer(sizeof(T), slot_count);
             return {handle, handle.isValid() ? slot_count : 0u};
         }
@@ -621,7 +652,10 @@ namespace kera
 
         void unmapBuffer(KeraBufferHandle buffer) noexcept
         {
-            if (isValid()) m_api->unmap_buffer(m_renderer, buffer);
+            if (isValid())
+            {
+                m_api->unmap_buffer(m_renderer, buffer);
+            }
         }
 
         bool uploadBuffer(KeraBufferHandle buffer, const void* data, size_t size, size_t offset = 0) noexcept
@@ -652,7 +686,10 @@ namespace kera
 
         KeraTextureHandle createTexture(const TextureDesc& desc) noexcept
         {
-            if (!isValid()) return {};
+            if (!isValid())
+            {
+                return {};
+            }
             const auto abi_desc = desc.view();
             return m_api->create_texture(m_renderer, &abi_desc);
         }
@@ -689,7 +726,10 @@ namespace kera
 
         KeraGraphicsPipelineHandle createGraphicsPipeline(const GraphicsPipelineCreateDesc& desc) noexcept
         {
-            if (!isValid()) return {};
+            if (!isValid())
+            {
+                return {};
+            }
             const KeraGraphicsPipelineCreateDesc abi_desc{
                 desc.shader_program,
                 desc.vertex_input.view(),
@@ -822,6 +862,7 @@ namespace kera
                              : KeraRendererValidationReport{};
         }
 
+        /// Checks T against the named uniform in the shader program.
         template <BufferElement T>
         KeraRendererValidationReport validateUniformLayout(KeraShaderProgramHandle program,
                                                            const char* name) const noexcept
@@ -847,10 +888,26 @@ namespace kera
 
         bool destroyDescriptorSet(KeraDescriptorSetHandle set) noexcept
         {
-            return isValid() && m_api->destroy_descriptor_set(m_renderer, set) != 0;
+            if (!isValid() || !m_api->destroy_descriptor_set(m_renderer, set))
+            {
+                return false;
+            }
+
+            for (auto& entry : m_layouts)
+            {
+                if (entry.set == set)
+                {
+                    entry.type = nullptr;
+                }
+            }
+            return true;
         }
 
+        /// Starts a descriptor update with uniform byte offsets defaulting to zero.
         DescriptorSetWriter updateDescriptors(KeraDescriptorSetHandle set) noexcept;
+
+        /// Starts an update that selects the current ring slot for typed uniform buffers.
+        DescriptorSetWriter updateDescriptors(KeraDescriptorSetHandle set, KeraFrameHandle frame) noexcept;
         KeraFrameHandle beginFrame() noexcept
         {
             return isValid() ? m_api->begin_frame(m_renderer) : KeraFrameHandle{};
@@ -858,23 +915,35 @@ namespace kera
 
         void beginRenderPass(KeraFrameHandle frame, const KeraRenderPassDesc& desc) noexcept
         {
-            if (isValid()) m_api->begin_render_pass(m_renderer, frame, &desc);
+            if (isValid())
+            {
+                m_api->begin_render_pass(m_renderer, frame, &desc);
+            }
         }
 
         void beginRenderPass(KeraFrameHandle frame, KeraRenderTargetHandle target,
                              const KeraRenderPassDesc& desc) noexcept
         {
-            if (isValid()) m_api->begin_render_pass_target(m_renderer, frame, target, &desc);
+            if (isValid())
+            {
+                m_api->begin_render_pass_target(m_renderer, frame, target, &desc);
+            }
         }
 
         void endRenderPass(KeraFrameHandle frame) noexcept
         {
-            if (isValid()) m_api->end_render_pass(m_renderer, frame);
+            if (isValid())
+            {
+                m_api->end_render_pass(m_renderer, frame);
+            }
         }
 
         void bindPipeline(KeraFrameHandle frame, KeraGraphicsPipelineHandle pipeline) noexcept
         {
-            if (isValid()) m_api->bind_pipeline(m_renderer, frame, pipeline);
+            if (isValid())
+            {
+                m_api->bind_pipeline(m_renderer, frame, pipeline);
+            }
         }
 
         template <BufferElement T>
@@ -891,25 +960,36 @@ namespace kera
 
         void bindVertexBuffer(KeraFrameHandle frame, uint32_t slot, KeraBufferHandle buffer, size_t offset = 0) noexcept
         {
-            if (isValid()) m_api->bind_vertex_buffer(m_renderer, frame, slot, buffer, offset);
+            if (isValid())
+            {
+                m_api->bind_vertex_buffer(m_renderer, frame, slot, buffer, offset);
+            }
         }
 
         void bindIndexBuffer(KeraFrameHandle frame, KeraBufferHandle buffer, EIndexFormat format,
                              size_t offset = 0) noexcept
         {
             if (isValid())
+            {
                 m_api->bind_index_buffer(m_renderer, frame, buffer, static_cast<KeraIndexFormat>(format), offset);
+            }
         }
 
         void bindDescriptorSet(KeraFrameHandle frame, KeraGraphicsPipelineHandle pipeline,
                                KeraDescriptorSetHandle set) noexcept
         {
-            if (isValid()) m_api->bind_descriptor_set(m_renderer, frame, pipeline, 0, set);
+            if (isValid())
+            {
+                m_api->bind_descriptor_set(m_renderer, frame, pipeline, 0, set);
+            }
         }
 
         void drawIndexed(KeraFrameHandle frame, uint32_t index_count, uint32_t instance_count = 1) noexcept
         {
-            if (isValid()) m_api->draw_indexed(m_renderer, frame, index_count, instance_count);
+            if (isValid())
+            {
+                m_api->draw_indexed(m_renderer, frame, index_count, instance_count);
+            }
         }
 
         bool endFrame(KeraFrameHandle frame) noexcept
@@ -924,7 +1004,10 @@ namespace kera
 
         void destroyGltfModel(KeraGltfLoadedModel& model) noexcept
         {
-            if (isValid()) m_api->destroy_gltf_model(m_renderer, &model);
+            if (isValid())
+            {
+                m_api->destroy_gltf_model(m_renderer, &model);
+            }
         }
 
         bool supportsGltfSceneLoading() const noexcept
@@ -940,7 +1023,10 @@ namespace kera
 
         void destroyGltfScene(KeraGltfLoadedScene& scene) noexcept
         {
-            if (supportsGltfSceneLoading()) m_api->destroy_gltf_scene(m_renderer, &scene);
+            if (supportsGltfSceneLoading())
+            {
+                m_api->destroy_gltf_scene(m_renderer, &scene);
+            }
         }
 
         bool loadIblEnvironment(const IblEnvironmentLoadDesc& desc, KeraIblEnvironment& out_environment) noexcept
@@ -950,7 +1036,10 @@ namespace kera
 
         void destroyIblEnvironment(KeraIblEnvironment& env) noexcept
         {
-            if (isValid()) m_api->destroy_ibl_environment(m_renderer, &env);
+            if (isValid())
+            {
+                m_api->destroy_ibl_environment(m_renderer, &env);
+            }
         }
 
         bool supportsGpuTiming() const noexcept
@@ -995,11 +1084,20 @@ namespace kera
         template <EBufferUsageKind Usage, BufferElement T>
         TypedBuffer<T, Usage> createUploadedBuffer(const T* data, size_t count, KeraStringView debug_name = {}) noexcept
         {
-            if (!data || !count || count > UINT32_MAX || count > SIZE_MAX / sizeof(T)) return {};
+            if (!data || !count || count > UINT32_MAX || count > SIZE_MAX / sizeof(T))
+            {
+                return {};
+            }
+
             const size_t bytes = count * sizeof(T);
             const auto handle = createBuffer(
                 {.size = bytes, .usage = Usage, .memory_access = EMemoryAccess::CPU_WRITE, .debug_name = debug_name});
-            if (!handle.isValid()) return {};
+
+            if (!handle.isValid())
+            {
+                return {};
+            }
+
             if (!uploadBuffer(handle, data, bytes))
             {
                 destroyBuffer(handle);
@@ -1017,10 +1115,58 @@ namespace kera
             }
         }
 
+        friend class DescriptorSetWriter;
+
+        // Bounded, allocation-free cache. Set generations distinguish recycled handles.
+        struct LayoutEntry
+        {
+            KeraDescriptorSetHandle set{};
+            const void* type = nullptr;
+            char name[64]{};
+        };
+        LayoutEntry m_layouts[8]{};
+        size_t m_next_layout = 0;
+
+        void clearLayoutCache() noexcept
+        {
+            for (auto& entry : m_layouts)
+            {
+                entry.type = nullptr;
+            }
+        }
+
+        /// Reuses successful layout checks for the same descriptor set, binding name and type.
+        template <typename T>
+        KeraRendererValidationReport checkLayout(KeraDescriptorSetHandle set, KeraStringView name) noexcept
+        {
+            // Each T has its own address. Match it with the set and binding name.
+            static const char type_id = 0;
+            for (const auto& entry : m_layouts)
+            {
+                if (entry.type == &type_id && entry.set == set && strcmp(entry.name, name.data) == 0)
+                {
+                    return {};
+                }
+            }
+
+            auto report = m_api->validate_descriptor_uniform_layout(m_renderer, set, name, detail::uniformLayout<T>());
+            // Cache only successful checks whose names fit without truncation.
+            if (!report.issue_count && name.size < sizeof(LayoutEntry::name))
+            {
+                auto& entry = m_layouts[m_next_layout];
+                m_next_layout = (m_next_layout + 1) % 8;
+
+                entry.set = set;
+                entry.type = &type_id;
+                memcpy(entry.name, name.data, name.size + 1);
+            }
+            return report;
+        }
         KeraRenderer* m_renderer = nullptr;
         const KeraRendererApiV1* m_api = nullptr;
     };
 
+    /// Writes descriptors immediately. The first failure stops the chain without undoing earlier writes.
     class DescriptorSetWriter
     {
     public:
@@ -1029,24 +1175,92 @@ namespace kera
         {
         }
 
+        DescriptorSetWriter(Renderer& renderer, KeraDescriptorSetHandle set, KeraFrameHandle frame) noexcept
+            : m_renderer(&renderer), m_set(set), m_frame(frame), m_use_frame(true)
+        {
+        }
+
+        /// Binds a raw buffer using a byte offset and range, regardless of the frame.
         DescriptorSetWriter& uniform(const char* name, KeraBufferHandle buffer, size_t offset = 0,
                                      size_t range = 0) noexcept
         {
-            m_success = m_success && m_renderer->api()->update_descriptor_buffer(
-                                         m_renderer->native(), m_set, stringView(name), buffer, offset, range) != 0;
-            return *this;
+            return write(name, &KeraRendererApiV1::update_descriptor_buffer,
+                         "Uniform write failed: check binding name, buffer usage, offset and range.", buffer, offset,
+                         range);
         }
 
+        /// Binds the slot used by the frame upload, or offset zero if no frame was supplied.
         template <BufferElement T>
-        DescriptorSetWriter& uniform(const char* name, UniformBuffer<T> buffer, size_t offset = 0) noexcept
+        DescriptorSetWriter& uniform(const char* name, UniformBuffer<T> buffer) noexcept
+        {
+            if (!m_use_frame)
+            {
+                return uniform<T>(name, buffer.handle, 0);
+            }
+
+            if (!ready(name))
+            {
+                return *this;
+            }
+
+            const auto* api = m_renderer->api();
+            if (!m_frame.isValid() || !buffer.isValid() || !api->get_uniform_ring_buffer_slot)
+            {
+                return fail(name, "Frame binding requires a valid frame, uniform ring buffer and ring API.");
+            }
+            // Bind the same slot used by this frame's upload.
+            return uniformSlot(name, buffer, m_renderer->getUniformRingBufferSlot(buffer.handle, m_frame));
+        }
+
+        /// Binds a specific ring slot when preparing descriptor sets before rendering.
+        template <BufferElement T>
+        DescriptorSetWriter& uniformSlot(const char* name, UniformBuffer<T> buffer, uint32_t slot) noexcept
+        {
+            return uniformSlot<T>(name, buffer.handle, slot);
+        }
+
+        /// Binds a raw ring buffer at the requested slot using T as the uniform layout.
+        template <BufferElement T>
+        DescriptorSetWriter& uniformSlot(const char* name, KeraBufferHandle buffer, uint32_t slot) noexcept
+        {
+            if (!ready(name))
+            {
+                return *this;
+            }
+
+            const auto* api = m_renderer->api();
+            if (!buffer.isValid() || !api->get_uniform_ring_buffer_info || !api->get_uniform_ring_buffer_slot_offset)
+            {
+                return fail(name, "Slot binding requires a valid uniform ring buffer and ring API.");
+            }
+
+            const auto info = m_renderer->getUniformRingBufferInfo(buffer);
+            if (slot >= info.slot_count || info.element_size != sizeof(T) || info.slot_stride < sizeof(T))
+            {
+                return fail(name, "Invalid uniform ring slot or element size; check the frame and buffer type.");
+            }
+
+            // The stride includes alignment padding; the binding covers only sizeof(T).
+            const auto offset = m_renderer->getUniformRingBufferSlotOffset(buffer, slot);
+            if (slot > SIZE_MAX / info.slot_stride || offset != slot * info.slot_stride)
+            {
+                return fail(name, "Uniform ring offset does not match the slot stride.");
+            }
+            return uniform<T>(name, buffer, offset);
+        }
+
+        /// Binds a typed buffer at an explicit byte offset, overriding frame selection.
+        template <BufferElement T>
+        DescriptorSetWriter& uniform(const char* name, UniformBuffer<T> buffer, size_t offset) noexcept
         {
             return uniform<T>(name, buffer.handle, offset);
         }
 
+        /// Binds sizeof(UniformT) bytes and checks the layout when validation is available.
         template <typename UniformT>
         DescriptorSetWriter& uniform(const char* name, KeraBufferHandle buffer, size_t offset = 0) noexcept
         {
-            if (!m_success)
+            if (!ready(name))
             {
                 return *this;
             }
@@ -1054,48 +1268,101 @@ namespace kera
             const auto* api = m_renderer->api();
             if (KERA_RENDERER_API_HAS_MEMBER(api, validate_descriptor_uniform_layout))
             {
-                m_report = api->validate_descriptor_uniform_layout(m_renderer->native(), m_set, stringView(name),
-                                                                   detail::uniformLayout<UniformT>());
-                if (m_report.issue_count)
+                m_report = m_renderer->checkLayout<UniformT>(m_set, stringView(name));
+                if (!ok())
                 {
-                    m_success = false;
                     return *this;
                 }
             }
             return uniform(name, buffer, offset, sizeof(UniformT));
         }
 
+        /// Binds a texture by its reflected shader name.
         DescriptorSetWriter& sampledImage(const char* name, KeraTextureHandle texture) noexcept
         {
-            m_success = m_success && m_renderer->api()->update_descriptor_texture(m_renderer->native(), m_set,
-                                                                                  stringView(name), texture) != 0;
-            return *this;
+            return write(name, &KeraRendererApiV1::update_descriptor_texture,
+                         "Sampled image write failed: check binding name, descriptor type and texture usage.", texture);
         }
 
+        /// Binds a sampler by its reflected shader name.
         DescriptorSetWriter& sampler(const char* name, KeraSamplerHandle sampler) noexcept
         {
-            m_success = m_success && m_renderer->api()->update_descriptor_sampler(m_renderer->native(), m_set,
-                                                                                  stringView(name), sampler) != 0;
-            return *this;
+            return write(name, &KeraRendererApiV1::update_descriptor_sampler,
+                         "Sampler write failed: check binding name, descriptor type and sampler handle.", sampler);
         }
 
+        /// Returns a borrowed report. Keep the writer and binding names alive and read it before the next validation.
         KeraRendererValidationReport validationReport() const noexcept
         {
-            return m_report;
+            return m_issue.message.data ? KeraRendererValidationReport{&m_issue, 1} : m_report;
         }
 
+        /// Returns true if no write or layout check has failed.
         bool ok() const noexcept
         {
-            return m_success;
+            return !m_issue.message.data && !m_report.issue_count;
         }
 
     private:
+        DescriptorSetWriter& fail(const char* name, const char* message) noexcept
+        {
+            m_issue = {stringView(message), stringView(name), UINT32_MAX, UINT32_MAX};
+            return *this;
+        }
+
+        // Skip later writes so the first failure stays visible.
+        bool ready(const char* name) noexcept
+        {
+            if (!ok())
+            {
+                return false;
+            }
+
+            if (!m_renderer->isValid())
+            {
+                fail(name, "Descriptor update requires a valid renderer.");
+            }
+            else if (!name || !*name)
+            {
+                fail(name, "Provide a non-empty reflected descriptor name.");
+            }
+            return ok();
+        }
+
+        template <typename Fn, typename... Args>
+        DescriptorSetWriter& write(const char* name, Fn KeraRendererApiV1::* member, const char* message,
+                                   Args... args) noexcept
+        {
+            if (!ready(name))
+            {
+                return *this;
+            }
+
+            auto fn = m_renderer->api()->*member;
+            if (!fn)
+            {
+                return fail(name, "Descriptor update function unavailable in this renderer.");
+            }
+
+            if (!fn(m_renderer->native(), m_set, stringView(name), args...))
+            {
+                return fail(name, message);
+            }
+            return *this;
+        }
+
         Renderer* m_renderer;
         KeraDescriptorSetHandle m_set;
-        bool m_success = true;
+        KeraFrameHandle m_frame{};
+        bool m_use_frame = false;
+        KeraRendererValidationIssue m_issue{};
         KeraRendererValidationReport m_report{};
     };
 
+    inline DescriptorSetWriter Renderer::updateDescriptors(KeraDescriptorSetHandle set, KeraFrameHandle frame) noexcept
+    {
+        return DescriptorSetWriter(*this, set, frame);
+    }
     inline DescriptorSetWriter Renderer::updateDescriptors(KeraDescriptorSetHandle set) noexcept
     {
         return DescriptorSetWriter(*this, set);
