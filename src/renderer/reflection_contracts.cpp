@@ -473,6 +473,179 @@ namespace kera
             }
             return label;
         }
+
+        struct UniformValidationContext
+        {
+            const std::string& name;
+            const SlangReflectionBinding& binding;
+            RendererValidationReport& report;
+            // Identify the whole buffer or a specific field, such as camera.position.
+            void issue(std::string_view field, const std::string& message) const
+            {
+                const auto path = field.empty() ? name : name + "." + std::string(field);
+                report.addIssue("Uniform '" + path + "': " + message, binding.space, binding.binding, path);
+            }
+
+            // Collect byte mismatches so one report can explain multiple layout problems.
+            void compare(std::string_view field, const char* property, size_t expected, size_t actual) const
+            {
+                if (expected != actual)
+                    issue(field, std::string(property) + " expected " + std::to_string(expected) + " bytes, C++ has " +
+                                     std::to_string(actual) + " bytes.");
+            }
+        };
+
+        const KeraUniformType* validateArrayDimensions(const UniformValidationContext& context,
+                                                       const SlangUniformMember& shader, const KeraUniformType& host,
+                                                       std::string& path)
+        {
+            const auto* type = &host;
+
+            for (const auto& dimension : shader.dimensions)
+            {
+                if (!type->element)
+                {
+                    context.issue(path, "array rank mismatch.");
+                    return nullptr;
+                }
+
+                if (!dimension.count || dimension.count != type->count)
+                {
+                    context.issue(path, "array length expected " + std::to_string(dimension.count) + ", C++ has " +
+                                            std::to_string(type->count) + ".");
+                }
+
+                if (dimension.stride)
+                {
+                    context.compare(path, "array stride", dimension.stride, type->stride);
+                }
+                else
+                {
+                    context.issue(path, "shader array stride is unavailable.");
+                }
+
+                path += "[]";
+                type = type->element;
+            }
+
+            if (type->element)
+            {
+                context.issue(path, "array rank mismatch.");
+                return nullptr;
+            }
+
+            return type;
+        }
+
+        void validateMatrixStorage(const UniformValidationContext& context, const SlangUniformMember& shader,
+                                   const KeraUniformType& type, const std::string& path)
+        {
+            if (shader.matrix_stride)
+            {
+                context.compare(path, "matrix stride", shader.matrix_stride, type.stride);
+            }
+
+            if (shader.matrix_order != EMatrixOrder::UNKNOWN &&
+                static_cast<uint8_t>(shader.matrix_order) != type.matrix_order)
+            {
+                const auto orderName = [](EMatrixOrder order) -> std::string
+                {
+                    if (order == EMatrixOrder::ROW_MAJOR)
+                    {
+                        return "row-major";
+                    }
+
+                    if (order == EMatrixOrder::COLUMN_MAJOR)
+                    {
+                        return "column-major";
+                    }
+                    return "unknown";
+                };
+
+                context.issue(path, "matrix storage order expected " + orderName(shader.matrix_order) + ", C++ has " +
+                                        orderName(static_cast<EMatrixOrder>(type.matrix_order)) + ".");
+            }
+        }
+
+        void validateUniformType(const UniformValidationContext& context, const SlangUniformMember& shader,
+                                 const KeraUniformType& type, const std::string& path)
+        {
+            validateMatrixStorage(context, shader, type, path);
+            // Equal byte sizes can still represent different scalar types or matrix shapes.
+            const ShaderDataType actual{static_cast<EShaderScalarType>(type.scalar), type.rows, type.columns};
+            if (shader.shader_type.scalar == EShaderScalarType::UNKNOWN)
+            {
+                context.issue(path, "shader type is unavailable.");
+            }
+            else if (actual != shader.shader_type)
+            {
+                context.issue(path, "expected " + uniformTypeLabel(shader.shader_type) + ", C++ has " +
+                                        uniformTypeLabel(actual) + ".");
+            }
+        }
+
+        void validateUniformMembers(const UniformValidationContext& context,
+                                    std::span<const SlangUniformMember> members,
+                                    std::span<const KeraUniformField> fields, const std::string& prefix)
+        {
+            const auto field_name = [](const KeraUniformField& field)
+            { return field.name.data ? std::string_view(field.name.data, field.name.size) : std::string_view{}; };
+
+            // Match by name so registration order can differ from shader declaration order.
+            for (const auto& shader : members)
+            {
+                std::string path = prefix + shader.name;
+                const auto matches = [&](const auto& field) { return field_name(field) == shader.name; };
+                const auto host = std::find_if(fields.begin(), fields.end(), matches);
+                if (host == fields.end())
+                {
+                    context.issue(path, "missing from C++ registration.");
+                    continue;
+                }
+
+                // Report duplicate names, then use the first match for the remaining checks.
+                if (std::find_if(host + 1, fields.end(), matches) != fields.end())
+                {
+                    context.issue(path, "duplicate C++ registration.");
+                }
+
+                // Equal total sizes can hide reordered fields or different padding.
+                context.compare(path, "offset", shader.offset, host->offset);
+                context.compare(path, "size", shader.size, host->size);
+
+                const auto* type = validateArrayDimensions(context, shader, host->type, path);
+                if (!type)
+                {
+                    continue;
+                }
+                if (!shader.members.empty() || type->member_count)
+                {
+                    if (shader.members.empty() || !type->members || !type->member_count)
+                    {
+                        context.issue(path, "structure member metadata mismatch.");
+                    }
+                    else
+                    {
+                        validateUniformMembers(context, shader.members, {type->members, type->member_count},
+                                               path + ".");
+                    }
+
+                    continue;
+                }
+
+                validateUniformType(context, shader, *type, path);
+            }
+            // Check the reverse direction for C++ fields the shader never declares.
+            for (const auto& field : fields)
+            {
+                const auto key = field_name(field);
+                if (std::none_of(members.begin(), members.end(),
+                                 [&](const auto& shader) { return shader.name == key; }))
+                {
+                    context.issue(prefix + std::string(key), "registered C++ field is absent from the shader.");
+                }
+            }
+        }
     }  // namespace
 
     RendererValidationReport validateUniformLayout(const SlangReflectionMetadata* reflection, const std::string& name,
@@ -513,29 +686,16 @@ namespace kera
             return report;
         }
 
-        // Identify the whole buffer or a specific field, such as camera.position.
-        const auto issue = [&](std::string_view field, const std::string& message)
-        {
-            const auto path = field.empty() ? name : name + "." + std::string(field);
-            report.addIssue("Uniform '" + path + "': " + message, binding->space, binding->binding, path);
-        };
-
-        // Collect byte mismatches so one report can explain multiple layout problems.
-        const auto compare = [&](std::string_view field, const char* property, size_t expected, size_t actual)
-        {
-            if (expected != actual)
-                issue(field, std::string(property) + " expected " + std::to_string(expected) + " bytes, C++ has " +
-                                 std::to_string(actual) + " bytes.");
-        };
+        const UniformValidationContext context{name, *binding, report};
 
         // Compare the full buffer size, including padding. Zero means Slang supplied no size.
         if (!binding->uniform_size)
         {
-            issue({}, "shader size is unavailable.");
+            context.issue({}, "shader size is unavailable.");
         }
         else
         {
-            compare({}, "size", binding->uniform_size, layout.size);
+            context.compare({}, "size", binding->uniform_size, layout.size);
         }
 
         // Unregistered C++ types request only the size check.
@@ -547,65 +707,31 @@ namespace kera
         // Once the caller requests field checks, both layouts must provide member metadata.
         if (!layout.members || binding->uniform_members.empty())
         {
-            issue({}, "member metadata is unavailable.");
+            context.issue({}, "member metadata is unavailable.");
             return report;
         }
 
-        // Borrow the C++ descriptors and respect each name's explicit length.
-        const std::span fields(layout.members, layout.member_count);
-        const auto field_name = [](const KeraUniformMemberDesc& field)
-        { return field.name.data ? std::string_view(field.name.data, field.name.size) : std::string_view{}; };
-
-        // Match by name so registration order can differ from shader declaration order.
-        for (const auto& shader : binding->uniform_members)
+        if (layout.member_count == 1 && layout.members->scalar == KERA_UNIFORM_TREE)
         {
-            const auto matches = [&](const auto& field) { return field_name(field) == shader.name; };
-            const auto host = std::find_if(fields.begin(), fields.end(), matches);
-            if (host == fields.end())
+            const auto& tree = *reinterpret_cast<const KeraUniformTree*>(layout.members);
+            if (!tree.fields || !tree.count)
             {
-                issue(shader.name, "missing from C++ registration.");
-                continue;
+                context.issue({}, "member metadata is unavailable.");
             }
-
-            // Report duplicate names, then use the first match for the remaining checks.
-            if (std::find_if(host + 1, fields.end(), matches) != fields.end())
+            else
             {
-                issue(shader.name, "duplicate C++ registration.");
-            }
-
-            // Equal total sizes can hide reordered fields or different padding.
-            compare(shader.name, "offset", shader.offset, host->offset);
-            compare(shader.name, "size", shader.size, host->size);
-
-            // Flat C++ metadata cannot verify array strides or nested member layouts.
-            if (!shader.dimensions.empty() || !shader.members.empty())
-            {
-                issue(shader.name, "array and nested structure validation is unsupported.");
-                continue;
-            }
-
-            // Equal byte sizes can still represent different scalar types or matrix shapes.
-            const ShaderDataType actual{static_cast<EShaderScalarType>(host->scalar), host->rows, host->columns};
-            if (shader.shader_type.scalar == EShaderScalarType::UNKNOWN)
-            {
-                issue(shader.name, "shader type is unavailable.");
-            }
-            else if (actual != shader.shader_type)
-            {
-                issue(shader.name, "expected " + uniformTypeLabel(shader.shader_type) + ", C++ has " +
-                                       uniformTypeLabel(actual) + ".");
+                validateUniformMembers(context, binding->uniform_members, {tree.fields, tree.count}, {});
             }
         }
-
-        // Check the reverse direction for C++ fields the shader never declares.
-        for (const auto& field : fields)
+        else
         {
-            const auto key = field_name(field);
-            if (std::none_of(binding->uniform_members.begin(), binding->uniform_members.end(),
-                             [&](const auto& shader) { return shader.name == key; }))
-            {
-                issue(key, "registered C++ field is absent from the shader.");
-            }
+            std::vector<KeraUniformField> fields;
+            for (const auto& field : std::span(layout.members, layout.member_count))
+                fields.push_back({field.name,
+                                  field.offset,
+                                  field.size,
+                                  {.scalar = field.scalar, .rows = field.rows, .columns = field.columns}});
+            validateUniformMembers(context, binding->uniform_members, fields, {});
         }
         return report;
     }
