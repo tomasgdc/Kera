@@ -3,7 +3,7 @@ Copyright 2026 Tomas Mikalauskas
 SPDX-License-Identifier: Apache-2.0
 -->
 
-[Kera](../README.md) / Renderer API · [Renderer ABI](RENDERER_ABI.md) · [Struct registration](STRUCT_REGISTRATION.md) · [Testing and validation](VALIDATION.md)
+[Kera](../README.md) / Renderer API · [Rendering features](RENDERING_FEATURES.md) · [Renderer ABI](RENDERER_ABI.md) · [Struct registration](STRUCT_REGISTRATION.md) · [Testing and validation](VALIDATION.md)
 
 # Kera renderer guide
 
@@ -18,6 +18,7 @@ graphics resources. The C++ wrapper destroys the renderer when it goes out of sc
 | Draw multiple copies of a mesh | [Instance buffer](#add-an-instance-buffer) → [Camera](#uniform-layout-validation) → [Descriptor sets](#descriptor-updates) |
 | Reuse a mesh in a shadow pass | [Select vertex fields](#select-fields-for-a-shadow-pass) |
 | Troubleshoot pipeline creation | [Diagnose a layout error](#diagnose-a-layout-error) |
+| Render offscreen or combine passes | [Rendering features](RENDERING_FEATURES.md) |
 | Check resource lifetimes | [Public API and ownership](#public-api-and-ownership) |
 
 ## How reflection works
@@ -112,7 +113,9 @@ const Vertex vertices[] = {
     {{ 0.5f, -0.5f, 0}, {0, 1, 0}},
     {{ 0.0f,  0.5f, 0}, {0, 0, 1}},
 };
+
 const uint16_t indices[] = {0, 1, 2};
+
 auto mesh = renderer.createVertexBuffer(vertices);
 auto triangles = renderer.createIndexBuffer(indices);
 ```
@@ -129,14 +132,22 @@ Binding 0 matches the default slot in `vertexLayout<Vertex>()`.
 
 ```cpp
 auto frame = renderer.beginFrame();
+
 if (frame.isValid())
 {
-    renderer.beginRenderPass(frame, {.clear_color = {0.02f, 0.02f, 0.03f, 1.0f}, .clear_depth = 1.0f});
+    renderer.beginRenderPass(frame, {
+        .clear_color = {0.02f, 0.02f, 0.03f, 1.0f},
+        .clear_depth = 1.0f,
+    });
+
     renderer.bindPipeline(frame, pipeline);
     renderer.bindVertexBuffer(frame, 0, mesh);
     renderer.bindIndexBuffer(frame, triangles);
+
     renderer.drawIndexed(frame, triangles.count);
+
     renderer.endRenderPass(frame);
+
     if (!renderer.endFrame(frame))
     {
         keraLog(KERA_LOG_LEVEL_ERROR, kera::stringView("Could not submit frame."));
@@ -155,10 +166,25 @@ does not copy its allocation. Keep the SDL window alive until the renderer
 goes out of scope.
 
 ```cpp
-if (pipeline.isValid()) renderer.destroyGraphicsPipeline(pipeline);
-if (triangles.isValid()) renderer.destroyBuffer(triangles);
-if (mesh.isValid()) renderer.destroyBuffer(mesh);
-if (program.isValid()) renderer.destroyShaderProgram(program);
+if (pipeline.isValid())
+{
+    renderer.destroyGraphicsPipeline(pipeline);
+}
+
+if (triangles.isValid())
+{
+    renderer.destroyBuffer(triangles);
+}
+
+if (mesh.isValid())
+{
+    renderer.destroyBuffer(mesh);
+}
+
+if (program.isValid())
+{
+    renderer.destroyShaderProgram(program);
+}
 ```
 
 ## Draw an instanced triangle
@@ -233,15 +259,21 @@ setup function that returns `bool`:
 auto program = renderer.createGraphicsShaderProgram({
     .path = kera::stringView("samples/shaders/instanced_triangle.slang"),
 });
-if (!program.isValid()) return false;
+
+if (!program.isValid())
+{
+    return false;
+}
 
 const auto report = renderer.validateUniformLayout<Camera>(program, "globalParams");
+
 if (report.issue_count != 0)
 {
     for (size_t i = 0; i < report.issue_count; ++i)
     {
         keraLog(KERA_LOG_LEVEL_ERROR, report.issues[i].message);
     }
+
     renderer.destroyShaderProgram(program);
     return false;
 }
@@ -273,6 +305,7 @@ add a transform for each one.
 const InstanceData instances[] = {
     {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}},
 };
+
 auto transforms = renderer.createVertexBuffer(instances);
 ```
 
@@ -288,7 +321,9 @@ auto pipeline = renderer.createGraphicsPipeline({
 
 constexpr uint32_t slotCount = 3;
 auto camera = renderer.createUniformBuffer<Camera>(slotCount);
+
 KeraDescriptorSetHandle sets[slotCount]{};
+
 for (auto& set : sets)
 {
     set = renderer.createDescriptorSet(pipeline);
@@ -305,10 +340,12 @@ but still end the pass and frame.
 ```cpp
 const Camera uniforms{glm::mat4(1.0f), glm::mat4(1.0f)};
 const auto slot = renderer.getUniformRingBufferSlot(camera.handle, frame);
+
 if (slot < slotCount && renderer.uploadUniformBuffer(camera, frame, uniforms))
 {
     auto writer = renderer.updateDescriptors(sets[slot], frame);
     writer.uniform("globalParams", camera);
+
     if (writer.ok())
     {
         renderer.bindPipeline(frame, pipeline);
@@ -316,6 +353,7 @@ if (slot < slotCount && renderer.uploadUniformBuffer(camera, frame, uniforms))
         renderer.bindVertexBuffer(frame, 1, transforms);
         renderer.bindIndexBuffer(frame, triangles);
         renderer.bindDescriptorSet(frame, pipeline, sets[slot]);
+
         renderer.drawIndexed(frame, triangles.count, transforms.count);
     }
     else
@@ -336,10 +374,21 @@ On setup failure, release only the resources created so far.
 ```cpp
 for (auto set : sets)
 {
-    if (set.isValid()) renderer.destroyDescriptorSet(set);
+    if (set.isValid())
+    {
+        renderer.destroyDescriptorSet(set);
+    }
 }
-if (camera.isValid()) renderer.destroyBuffer(camera);
-if (transforms.isValid()) renderer.destroyBuffer(transforms);
+
+if (camera.isValid())
+{
+    renderer.destroyBuffer(camera);
+}
+
+if (transforms.isValid())
+{
+    renderer.destroyBuffer(transforms);
+}
 ```
 
 See [Instanced Triangle](../samples/instanced_triangle_sample.cpp) for the full flow.
@@ -396,6 +445,7 @@ original bindings, offsets and stride, so you do not need to repack the mesh.
 
 ```cpp
 const auto report = renderer.validateVertexInputLayout(program, kera::vertexLayout<Vertex>());
+
 for (size_t i = 0; i < report.issue_count; ++i)
 {
     keraLog(KERA_LOG_LEVEL_ERROR, report.issues[i].message);

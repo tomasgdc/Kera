@@ -27,6 +27,7 @@ descriptor binding numbers in C++.
 ## Documentation
 
 - [Renderer API](docs/RENDERER_API.md) — Create a pipeline and draw your first frame.
+- [Rendering features](docs/RENDERING_FEATURES.md) — Combine passes, render shadows, resolve MSAA and measure GPU time.
 - [Struct registration](docs/STRUCT_REGISTRATION.md) — Map C++ fields to shader inputs and uniforms.
 - [Testing and validation](docs/VALIDATION.md) — Run host tests and Vulkan smoke tests.
 - [Renderer ABI](docs/RENDERER_ABI.md) — Use the C interface across shared library boundaries.
