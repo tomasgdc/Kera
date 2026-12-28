@@ -8,10 +8,29 @@ if (-not $files) {
     exit 0
 }
 
+# Match only plain registrations. Leave comments and complex expressions intact.
+$member = 'KERA_(?:VECTOR_)?MEMBER(?:_AS)?\(\s*\w+\s*(?:,\s*"[^"\r\n]*"\s*)?\)'
+$registration = "(?m)^KERA_STRUCT\(\s*([\w:]+)(?:\s*,\s*($member))+\s*\);"
+function Format-KeraRegistration([string]$content) {
+    $newline = if ($content.Contains("`r`n")) { "`r`n" } else { "`n" }
+    return [regex]::Replace($content, $registration, {
+        param($match)
+        $members = @($match.Groups[2].Captures | ForEach-Object { $_.Value })
+        "KERA_STRUCT(" + $match.Groups[1].Value + "," + $newline + "    " +
+            ($members -join ("," + $newline + "    ")) + $newline + ");"
+    })
+}
+
 $formattedFiles = @()
 foreach ($f in $files) {
     Write-Host "Running clang-format on $f"
     $contentBeforeFormatting = Get-Content -Raw -LiteralPath $f
+    if ($contentBeforeFormatting -cmatch 'KERA_STRUCT\(') {
+        $updated = Format-KeraRegistration $contentBeforeFormatting
+        if ($updated -cne $contentBeforeFormatting) {
+            [System.IO.File]::WriteAllText((Resolve-Path -LiteralPath $f).Path, $updated)
+        }
+    }
     clang-format -i "$f"
     if ($LASTEXITCODE -ne 0) {
         Write-Error "clang-format failed on $f"
@@ -24,6 +43,6 @@ foreach ($f in $files) {
 }
 
 if ($formattedFiles.count -gt 0) {
-    Write-Error ("clang-format updated the following files. Commit the formatting chages: " + ($formattedFiles -join ", "))
+    Write-Error ("clang-format updated the following files. Commit the formatting changes: " + ($formattedFiles -join ", "))
     exit 1
 }
