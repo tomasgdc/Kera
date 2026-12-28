@@ -191,37 +191,6 @@ namespace kera
     template <BufferElement T>
     using UniformBuffer = TypedBuffer<T, EBufferUsageKind::UNIFORM>;
 
-    namespace detail
-    {
-        template <RegisteredStruct T>
-        struct UniformMembers
-        {
-            KeraUniformMemberDesc fields[StructTraits<T>::member_count]{};
-
-            consteval UniformMembers()
-            {
-                size_t index = 0;
-                for (const auto& member : StructTraits<T>::members)
-                {
-                    const auto type = member.shader_type;
-                    fields[index++] = {stringView(member.name),           member.offset, member.size,
-                                       static_cast<uint8_t>(type.scalar), type.rows,     type.columns};
-                }
-            }
-        };
-
-        template <typename T>
-        KeraUniformLayout uniformLayout() noexcept
-        {
-            if constexpr (RegisteredStruct<T>)
-            {
-                static constexpr UniformMembers<T> kMembers{};
-                return {sizeof(T), kMembers.fields, StructTraits<T>::member_count};
-            }
-            return {sizeof(T), nullptr, 0};
-        }
-    }
-
     struct BufferDesc
     {
         size_t size = 0;

@@ -13,6 +13,16 @@ AllowShortFunctionsOnASingleLine: Empty
 InsertNewlineAtEOF: true
 KeepEmptyLinesAtEOF: true
 
+# Preserve the member-per-line layout produced by run-clang-format.ps1.
+# This list replaces clang-format's defaults, so retain those too.
+WhitespaceSensitiveMacros:
+  - BOOST_PP_STRINGIZE
+  - CF_SWIFT_NAME
+  - NS_SWIFT_NAME
+  - PP_STRINGIZE
+  - STRINGIZE
+  - KERA_STRUCT
+
 SortIncludes: CaseSensitive
 
 IncludeCategories:

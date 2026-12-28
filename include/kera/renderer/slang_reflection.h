@@ -36,8 +36,9 @@ namespace kera
         std::string name;
         std::string type_name;
         ShaderDataType shader_type{};
-        std::size_t offset = 0;                              // Relative to the enclosing structure.
-        std::size_t size = 0;                                // Includes all array elements.
+        std::size_t offset = 0;  // Relative to the enclosing structure.
+        std::size_t size = 0;    // Includes all array elements.
+        EMatrixOrder matrix_order = EMatrixOrder::UNKNOWN;
         std::size_t matrix_stride = 0;                       // Zero when Slang omits the stride.
         std::vector<SlangUniformArrayDimension> dimensions;  // Outermost first.
         std::vector<SlangUniformMember> members;

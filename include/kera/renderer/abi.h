@@ -403,6 +403,37 @@ extern "C"
         size_t member_count; /* Zero requests size-only validation. */
     } KeraUniformLayout;
 
+/* V1 extension: a single descriptor with scalar KERA_UNIFORM_TREE is the
+   first member of a KeraUniformTree. Legacy flat descriptors retain their stride. */
+#define KERA_UNIFORM_TREE 255u
+    typedef struct KeraUniformType
+    {
+        const struct KeraUniformType* element;
+        size_t count;
+        size_t stride; /* Array element or matrix major vector, in bytes. */
+        const struct KeraUniformField* members;
+        size_t member_count;
+        uint8_t scalar;
+        uint8_t rows;
+        uint8_t columns;
+        uint8_t matrix_order; /* 0 unknown, 1 row-major, 2 column-major */
+    } KeraUniformType;
+
+    typedef struct KeraUniformField
+    {
+        KeraStringView name;
+        size_t offset;
+        size_t size;
+        KeraUniformType type;
+    } KeraUniformField;
+
+    typedef struct KeraUniformTree
+    {
+        KeraUniformMemberDesc tag;
+        const KeraUniformField* fields;
+        size_t count;
+    } KeraUniformTree;
+
     typedef struct KeraGltfMaterialTextures
     {
         KeraTextureHandle base_color;

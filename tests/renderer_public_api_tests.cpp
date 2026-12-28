@@ -50,9 +50,17 @@ namespace
     };
 }  // namespace
 
-KERA_STRUCT(PublicVertex, KERA_MEMBER(position), KERA_MEMBER(color));
-KERA_STRUCT(MixedVertex, KERA_MEMBER(tint), KERA_MEMBER(uv));
-KERA_STRUCT(UnsupportedVertex, KERA_MEMBER(id));
+KERA_STRUCT(PublicVertex,
+    KERA_VECTOR_MEMBER(position),
+    KERA_VECTOR_MEMBER(color)
+);
+KERA_STRUCT(MixedVertex,
+    KERA_MEMBER(tint),
+    KERA_MEMBER(uv)
+);
+KERA_STRUCT(UnsupportedVertex,
+    KERA_MEMBER(id)
+);
 
 static_assert(!kera::VertexStruct<int>);
 static_assert(!kera::VertexStruct<UnsupportedVertex>);
@@ -176,10 +184,13 @@ TEST(KeraRendererPublicApi, TypedUniformValidationPrecedesDescriptorWrites)
         +[](const KeraRenderer*, KeraShaderProgramHandle, KeraStringView, KeraUniformLayout layout)
     {
         EXPECT_EQ(layout.size, sizeof(PublicVertex));
-        EXPECT_EQ(layout.member_count, 2u);
-        EXPECT_STREQ(layout.members[1].name.data, "color");
-        EXPECT_EQ(layout.members[1].offset, offsetof(PublicVertex, color));
-        EXPECT_EQ(layout.members[1].columns, 3u);
+        EXPECT_EQ(layout.member_count, 1u);
+        EXPECT_EQ(layout.members->scalar, KERA_UNIFORM_TREE);
+        const auto& tree = *reinterpret_cast<const KeraUniformTree*>(layout.members);
+        EXPECT_EQ(tree.count, 2u);
+        EXPECT_STREQ(tree.fields[1].name.data, "color");
+        EXPECT_EQ(tree.fields[1].offset, offsetof(PublicVertex, color));
+        EXPECT_EQ(tree.fields[1].type.columns, 3u);
         return KeraRendererValidationReport{};
     };
     api.validate_descriptor_uniform_layout =

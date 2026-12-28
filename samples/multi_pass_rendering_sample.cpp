@@ -57,20 +57,32 @@ namespace
     };
 }  // namespace
 
-KERA_STRUCT(SponzaSceneUniforms, KERA_MEMBER(model), KERA_MEMBER_AS(normal_matrix, "normalMatrix"), KERA_MEMBER(view),
-            KERA_MEMBER(projection), KERA_MEMBER_AS(light_view, "lightView"),
-            KERA_MEMBER_AS(light_projection, "lightProjection"), KERA_MEMBER_AS(camera_position, "cameraPosition"),
-            KERA_MEMBER_AS(light_direction_shadow_bias, "lightDirectionShadowBias"),
-            KERA_MEMBER_AS(base_color_factor, "baseColorFactor"),
-            KERA_MEMBER_AS(emissive_factor_normal_scale, "emissiveFactorNormalScale"),
-            KERA_MEMBER_AS(metallic_roughness_occlusion, "metallicRoughnessOcclusion"),
-            KERA_MEMBER_AS(alpha_mode_cutoff_double_sided, "alphaModeCutoffDoubleSided"));
-KERA_STRUCT(SponzaShadowUniforms, KERA_MEMBER(model), KERA_MEMBER_AS(light_view, "lightView"),
-            KERA_MEMBER_AS(light_projection, "lightProjection"),
-            KERA_MEMBER_AS(alpha_mode_cutoff_base_alpha, "alphaModeCutoffBaseAlpha"));
+KERA_STRUCT(SponzaSceneUniforms,
+    KERA_MEMBER(model),
+    KERA_MEMBER_AS(normal_matrix, "normalMatrix"),
+    KERA_MEMBER(view),
+    KERA_MEMBER(projection),
+    KERA_MEMBER_AS(light_view, "lightView"),
+    KERA_MEMBER_AS(light_projection, "lightProjection"),
+    KERA_MEMBER_AS(camera_position, "cameraPosition"),
+    KERA_MEMBER_AS(light_direction_shadow_bias, "lightDirectionShadowBias"),
+    KERA_MEMBER_AS(base_color_factor, "baseColorFactor"),
+    KERA_MEMBER_AS(emissive_factor_normal_scale, "emissiveFactorNormalScale"),
+    KERA_MEMBER_AS(metallic_roughness_occlusion, "metallicRoughnessOcclusion"),
+    KERA_MEMBER_AS(alpha_mode_cutoff_double_sided, "alphaModeCutoffDoubleSided")
+);
+KERA_STRUCT(SponzaShadowUniforms,
+    KERA_MEMBER(model),
+    KERA_MEMBER_AS(light_view, "lightView"),
+    KERA_MEMBER_AS(light_projection, "lightProjection"),
+    KERA_MEMBER_AS(alpha_mode_cutoff_base_alpha, "alphaModeCutoffBaseAlpha")
+);
 
 KERA_SHADER_TYPE(glm::vec3, FLOAT32, 1, 3);
-KERA_STRUCT(SceneVertex, KERA_MEMBER(position), KERA_MEMBER(color));
+KERA_STRUCT(SceneVertex,
+    KERA_MEMBER(position),
+    KERA_MEMBER(color)
+);
 
 namespace kera
 {

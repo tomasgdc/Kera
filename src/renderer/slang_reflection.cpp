@@ -239,9 +239,28 @@ namespace kera
 
                 member.type_name = stringItem(*element, "name");
                 member.shader_type = uniformDataType(*element);
-                if (stringItem(*element, "kind") == "matrix" && member.dimensions.empty())
+                if (stringItem(*element, "kind") == "matrix")
                 {
-                    member.matrix_stride = sizeItem(*layout, "elementStride");
+                    const auto fallback = member.dimensions.empty() ? sizeItem(*layout, "elementStride") : 0;
+                    member.matrix_stride =
+                        sizeItem(*element, "matrixStride",
+                                 sizeItem(*layout, "matrixStride", sizeItem(*element, "uniformStride", fallback)));
+
+                    auto order = stringItem(*element, "matrixLayout");
+                    if (order.empty())
+                    {
+                        order = stringItem(*layout, "matrixLayout");
+                    }
+
+                    if (order == "rowMajor" || order == "row-major")
+                    {
+                        member.matrix_order = EMatrixOrder::ROW_MAJOR;
+                    }
+
+                    if (order == "columnMajor" || order == "column-major")
+                    {
+                        member.matrix_order = EMatrixOrder::COLUMN_MAJOR;
+                    }
                 }
 
                 parseUniformMembers(*element, member.members);

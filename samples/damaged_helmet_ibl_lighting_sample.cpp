@@ -135,7 +135,6 @@ namespace kera
             .debug_name = {},
         });
 
-        // The spherical harmonics array currently limits this block to size validation.
         if (!m_mesh_shader_program.isValid() ||
             !validateSampleUniform<HelmetUniforms>(m_renderer, m_mesh_shader_program,
                                                    damagedHelmetIblShader::kHelmetParams))

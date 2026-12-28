@@ -8,6 +8,13 @@
 
 namespace kera
 {
+    enum class EMatrixOrder : uint8_t
+    {
+        UNKNOWN,
+        ROW_MAJOR,
+        COLUMN_MAJOR
+    };
+
     enum class EShaderScalarType : uint8_t
     {
         UNKNOWN = 0,
