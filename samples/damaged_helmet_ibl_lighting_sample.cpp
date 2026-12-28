@@ -305,19 +305,18 @@ namespace kera
                 return false;
             }
 
-            const std::size_t uniform_offset = m_renderer.getUniformRingBufferSlotOffset(m_uniform_buffer.handle, slot);
-            if (!m_renderer.updateDescriptors(descriptor_set)
-                     .uniform(damagedHelmetIblShader::kHelmetParams, m_uniform_buffer, uniform_offset)
-                     .sampledImage(damagedHelmetIblShader::kBaseColorTexture, m_model.material_textures.base_color)
-                     .sampledImage(damagedHelmetIblShader::kMetalRoughnessTexture,
-                                   m_model.material_textures.metal_roughness)
-                     .sampledImage(damagedHelmetIblShader::kEmissiveTexture, m_model.material_textures.emissive)
-                     .sampledImage(damagedHelmetIblShader::kOcclusionTexture, m_model.material_textures.occlusion)
-                     .sampledImage(damagedHelmetIblShader::kNormalTexture, m_model.material_textures.normal)
-                     .sampledImage(damagedHelmetIblShader::kEnvironmentTexture, m_ibl_environment.ibl_texture)
-                     .sampler(damagedHelmetIblShader::kMaterialSampler, m_model.material_sampler)
-                     .sampler(damagedHelmetIblShader::kEnvironmentSampler, m_ibl_environment.sampler)
-                     .ok())
+            if (!checkDescriptorUpdate(
+                    m_renderer.updateDescriptors(descriptor_set)
+                        .uniformSlot(damagedHelmetIblShader::kHelmetParams, m_uniform_buffer, slot)
+                        .sampledImage(damagedHelmetIblShader::kBaseColorTexture, m_model.material_textures.base_color)
+                        .sampledImage(damagedHelmetIblShader::kMetalRoughnessTexture,
+                                      m_model.material_textures.metal_roughness)
+                        .sampledImage(damagedHelmetIblShader::kEmissiveTexture, m_model.material_textures.emissive)
+                        .sampledImage(damagedHelmetIblShader::kOcclusionTexture, m_model.material_textures.occlusion)
+                        .sampledImage(damagedHelmetIblShader::kNormalTexture, m_model.material_textures.normal)
+                        .sampledImage(damagedHelmetIblShader::kEnvironmentTexture, m_ibl_environment.ibl_texture)
+                        .sampler(damagedHelmetIblShader::kMaterialSampler, m_model.material_sampler)
+                        .sampler(damagedHelmetIblShader::kEnvironmentSampler, m_ibl_environment.sampler)))
             {
                 return false;
             }
@@ -339,13 +338,10 @@ namespace kera
         }
 
         m_display_descriptor_set = m_renderer.createDescriptorSet(m_display_pipeline);
-        m_display_descriptor_set.isValid() &&
-            m_renderer.updateDescriptors(m_display_descriptor_set)
-                .sampledImage(damagedHelmetIblShader::kSceneTexture, m_scene_texture)
-                .sampler(damagedHelmetIblShader::kMaterialSampler, m_model.material_sampler)
-                .ok();
-
-        if (!m_display_descriptor_set.isValid())
+        if (!m_display_descriptor_set.isValid() ||
+            !checkDescriptorUpdate(m_renderer.updateDescriptors(m_display_descriptor_set)
+                                       .sampledImage(damagedHelmetIblShader::kSceneTexture, m_scene_texture)
+                                       .sampler(damagedHelmetIblShader::kMaterialSampler, m_model.material_sampler)))
         {
             return false;
         }
@@ -375,12 +371,11 @@ namespace kera
                 return false;
             }
 
-            const std::size_t uniform_offset = m_renderer.getUniformRingBufferSlotOffset(m_uniform_buffer.handle, slot);
-            if (!m_renderer.updateDescriptors(descriptor_set)
-                     .uniform(damagedHelmetIblShader::kHelmetParams, m_uniform_buffer, uniform_offset)
-                     .sampledImage(damagedHelmetIblShader::kSkyboxTexture, m_ibl_environment.skybox_texture)
-                     .sampler(damagedHelmetIblShader::kSkyboxSampler, m_ibl_environment.sampler)
-                     .ok())
+            if (!checkDescriptorUpdate(
+                    m_renderer.updateDescriptors(descriptor_set)
+                        .uniformSlot(damagedHelmetIblShader::kHelmetParams, m_uniform_buffer, slot)
+                        .sampledImage(damagedHelmetIblShader::kSkyboxTexture, m_ibl_environment.skybox_texture)
+                        .sampler(damagedHelmetIblShader::kSkyboxSampler, m_ibl_environment.sampler)))
             {
                 return false;
             }
@@ -477,7 +472,14 @@ namespace kera
                     return;
                 }
 
-                uint32_t uniform_buffer_slot = m_renderer.getUniformRingBufferSlot(m_uniform_buffer.handle, frame);
+                const uint32_t uniform_buffer_slot =
+                    m_renderer.getUniformRingBufferSlot(m_uniform_buffer.handle, frame);
+                if (uniform_buffer_slot >= m_mesh_descriptor_sets.size() ||
+                    uniform_buffer_slot >= m_skybox_descriptor_sets.size())
+                {
+                    sampleLogError("Invalid helmet uniform ring slot.");
+                    return;
+                }
 
                 m_renderer.bindPipeline(frame, m_skybox_pipeline);
                 m_renderer.bindVertexBuffer(frame, 0, m_fullscreen_vertex_buffer);

@@ -445,3 +445,65 @@ TEST(KeraRendererPublicApi, CoreAttachmentsValidatePublicDescriptors)
     EXPECT_EQ(api->validate_attachment_graphics_pipeline_desc(&pipeline_desc, &error), 0);
     EXPECT_EQ(error.code, KERA_ATTACHMENT_ERROR_VALIDATION_FAILED);
 }
+
+TEST(KeraRendererPublicApi, FrameUniformUsesAlignedSlotAndCachesOnlyLayoutChecks)
+{
+    struct State
+    {
+        int checks = 0;
+        int writes = 0;
+        size_t offset = 0;
+    } state;
+    KeraRendererApiV1 api{};
+    api.struct_size = sizeof(api);
+    api.destroy = +[](KeraRenderer*) {};
+    api.get_uniform_ring_buffer_info =
+        +[](KeraRenderer*, KeraBufferHandle) { return KeraUniformRingBufferInfo{sizeof(float), 256, 3}; };
+    api.get_uniform_ring_buffer_slot =
+        +[](KeraRenderer*, KeraBufferHandle, KeraFrameHandle frame) { return static_cast<uint32_t>(frame.index); };
+    api.get_uniform_ring_buffer_slot_offset =
+        +[](KeraRenderer*, KeraBufferHandle, uint32_t slot) -> size_t { return slot * 256; };
+    api.validate_descriptor_uniform_layout =
+        +[](const KeraRenderer* renderer, KeraDescriptorSetHandle, KeraStringView, KeraUniformLayout)
+    {
+        ++const_cast<State*>(reinterpret_cast<const State*>(renderer))->checks;
+        return KeraRendererValidationReport{};
+    };
+    api.update_descriptor_buffer = +[](KeraRenderer* renderer, KeraDescriptorSetHandle, KeraStringView,
+                                       KeraBufferHandle, size_t offset, size_t range)
+    {
+        auto& data = *reinterpret_cast<State*>(renderer);
+        ++data.writes;
+        data.offset = offset;
+        EXPECT_EQ(range, sizeof(float));
+        return 1;
+    };
+    api.update_descriptor_texture =
+        +[](KeraRenderer*, KeraDescriptorSetHandle, KeraStringView, KeraTextureHandle) { return 0; };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&state), &api);
+    const kera::UniformBuffer<float> camera{{1, 1}, 3};
+    const KeraDescriptorSetHandle set{3, 1};
+    EXPECT_TRUE(renderer.updateDescriptors(set, {2, 1}).uniform("camera", camera).ok());
+    EXPECT_EQ(state.offset, 512u);
+    EXPECT_TRUE(renderer.updateDescriptors(set, {1, 1}).uniform("camera", camera).ok());
+    EXPECT_EQ(state.offset, 256u);
+    EXPECT_EQ(state.checks, 1);
+    EXPECT_TRUE(renderer.updateDescriptors(set, {1, 1}).uniform("camera", camera, 0).ok());
+    EXPECT_EQ(state.offset, 0u);
+    EXPECT_TRUE(renderer.updateDescriptors({3, 2}).uniform("camera", camera).ok());
+    EXPECT_TRUE(renderer.updateDescriptors({3, 2}).uniform("other", camera).ok());
+    EXPECT_EQ(state.checks, 3);
+    auto invalid = renderer.updateDescriptors(set, {3, 1});
+    invalid.uniform("camera", camera);
+    ASSERT_EQ(invalid.validationReport().issue_count, 1u);
+    EXPECT_STREQ(invalid.validationReport().issues[0].name.data, "camera");
+    auto writer = renderer.updateDescriptors(set);
+    writer.sampledImage("albedo", {}).uniform("camera", camera).sampler("filter", {});
+    ASSERT_EQ(writer.validationReport().issue_count, 1u);
+    EXPECT_STREQ(writer.validationReport().issues[0].name.data, "albedo");
+    EXPECT_EQ(state.writes, 5);
+    EXPECT_TRUE(renderer.updateDescriptors(set).uniformSlot("camera", camera, 2).ok());
+    EXPECT_EQ(state.offset, 512u);
+    EXPECT_FALSE(renderer.updateDescriptors(set).uniformSlot<float>("camera", camera.handle, 3).ok());
+    EXPECT_EQ(state.writes, 6);
+}

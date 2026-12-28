@@ -273,9 +273,9 @@ namespace kera
 
         m_geometry_descriptor_set = m_renderer.createDescriptorSet(m_geometry_pipeline);
         if (!m_geometry_descriptor_set.isValid() ||
-            !m_renderer.updateDescriptors(m_geometry_descriptor_set)
-                 .uniform<GeometryUniforms>(manyLightsShader::kGeometryParams, m_geometry_uniform_buffer)
-                 .ok())
+            !checkDescriptorUpdate(
+                m_renderer.updateDescriptors(m_geometry_descriptor_set)
+                    .uniform<GeometryUniforms>(manyLightsShader::kGeometryParams, m_geometry_uniform_buffer)))
         {
             return false;
         }
@@ -299,11 +299,11 @@ namespace kera
             return false;
         }
 
-        return m_renderer.updateDescriptors(m_lighting_descriptor_set)
-            .uniform<LightingUniforms>(manyLightsShader::kLightingParams, m_lighting_uniform_buffer)
-            .sampledImage(manyLightsShader::kSceneTexture, m_scene_texture)
-            .sampler(manyLightsShader::kSceneSampler, m_scene_sampler)
-            .ok();
+        return checkDescriptorUpdate(
+            m_renderer.updateDescriptors(m_lighting_descriptor_set)
+                .uniform<LightingUniforms>(manyLightsShader::kLightingParams, m_lighting_uniform_buffer)
+                .sampledImage(manyLightsShader::kSceneTexture, m_scene_texture)
+                .sampler(manyLightsShader::kSceneSampler, m_scene_sampler));
     }
 
     void InstancedTriangleManyLightsSample::resize(Extent2D extent)

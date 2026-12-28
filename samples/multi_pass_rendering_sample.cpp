@@ -713,10 +713,10 @@ namespace kera
                                                          AttachmentResources& resources)
     {
         resources.scene_descriptor_set = m_renderer.createDescriptorSet(pipelines.scene);
-        return resources.scene_descriptor_set.isValid() && m_renderer.updateDescriptors(resources.scene_descriptor_set)
-                                                               .sampledImage("shadowTexture", resources.shadow)
-                                                               .sampler("shadowSampler", m_scene_sampler)
-                                                               .ok();
+        return resources.scene_descriptor_set.isValid() &&
+               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.scene_descriptor_set)
+                                         .sampledImage("shadowTexture", resources.shadow)
+                                         .sampler("shadowSampler", m_scene_sampler));
     }
 
     bool MultiPassRenderingSample::createMsaaReferenceSceneDescriptor(const AttachmentPipelines& pipelines,
@@ -724,10 +724,9 @@ namespace kera
     {
         resources.msaa_reference_scene_descriptor_set = m_renderer.createDescriptorSet(pipelines.msaa_reference_scene);
         return resources.msaa_reference_scene_descriptor_set.isValid() &&
-               m_renderer.updateDescriptors(resources.msaa_reference_scene_descriptor_set)
-                   .sampledImage("shadowTexture", resources.shadow)
-                   .sampler("shadowSampler", m_scene_sampler)
-                   .ok();
+               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.msaa_reference_scene_descriptor_set)
+                                         .sampledImage("shadowTexture", resources.shadow)
+                                         .sampler("shadowSampler", m_scene_sampler));
     }
 
     bool MultiPassRenderingSample::createShadowComparisonSceneDescriptor(const AttachmentPipelines& pipelines,
@@ -735,10 +734,9 @@ namespace kera
     {
         resources.shadow_comparison_scene_descriptor_set = m_renderer.createDescriptorSet(pipelines.scene);
         return resources.shadow_comparison_scene_descriptor_set.isValid() &&
-               m_renderer.updateDescriptors(resources.shadow_comparison_scene_descriptor_set)
-                   .sampledImage("shadowTexture", resources.shadow_comparison_reference)
-                   .sampler("shadowSampler", m_scene_sampler)
-                   .ok();
+               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.shadow_comparison_scene_descriptor_set)
+                                         .sampledImage("shadowTexture", resources.shadow_comparison_reference)
+                                         .sampler("shadowSampler", m_scene_sampler));
     }
 
     bool MultiPassRenderingSample::createSponzaDescriptors(const AttachmentPipelines& pipelines,
@@ -777,21 +775,22 @@ namespace kera
                 {
                     const DescriptorSetHandle descriptor_set = m_renderer.createDescriptorSet(pipeline);
                     const BufferHandle uniform_buffer = uniform_buffers[draw_index];
-                    const size_t uniform_offset = m_renderer.getUniformRingBufferSlotOffset(uniform_buffer, slot);
                     if (!descriptor_set.isValid() ||
-                        !m_renderer.updateDescriptors(descriptor_set)
-                             .uniform<SponzaSceneUniforms>(multiPassSponzaShader::kSceneParams, uniform_buffer,
-                                                           uniform_offset)
-                             .sampledImage(multiPassSponzaShader::kBaseColorTexture, draw.material_textures.base_color)
-                             .sampledImage(multiPassSponzaShader::kMetalRoughnessTexture,
-                                           draw.material_textures.metal_roughness)
-                             .sampledImage(multiPassSponzaShader::kEmissiveTexture, draw.material_textures.emissive)
-                             .sampledImage(multiPassSponzaShader::kOcclusionTexture, draw.material_textures.occlusion)
-                             .sampledImage(multiPassSponzaShader::kNormalTexture, draw.material_textures.normal)
-                             .sampler(multiPassSponzaShader::kMaterialSampler, draw.material_sampler)
-                             .sampledImage(multiPassSponzaShader::kShadowTexture, shadow_texture)
-                             .sampler(multiPassSponzaShader::kShadowSampler, m_shadow_inset_sampler)
-                             .ok())
+                        !checkDescriptorUpdate(
+                            m_renderer.updateDescriptors(descriptor_set)
+                                .uniformSlot<SponzaSceneUniforms>(multiPassSponzaShader::kSceneParams, uniform_buffer,
+                                                                  slot)
+                                .sampledImage(multiPassSponzaShader::kBaseColorTexture,
+                                              draw.material_textures.base_color)
+                                .sampledImage(multiPassSponzaShader::kMetalRoughnessTexture,
+                                              draw.material_textures.metal_roughness)
+                                .sampledImage(multiPassSponzaShader::kEmissiveTexture, draw.material_textures.emissive)
+                                .sampledImage(multiPassSponzaShader::kOcclusionTexture,
+                                              draw.material_textures.occlusion)
+                                .sampledImage(multiPassSponzaShader::kNormalTexture, draw.material_textures.normal)
+                                .sampler(multiPassSponzaShader::kMaterialSampler, draw.material_sampler)
+                                .sampledImage(multiPassSponzaShader::kShadowTexture, shadow_texture)
+                                .sampler(multiPassSponzaShader::kShadowSampler, m_shadow_inset_sampler)))
                     {
                         return false;
                     }
@@ -810,14 +809,14 @@ namespace kera
                 {
                     const DescriptorSetHandle descriptor_set = m_renderer.createDescriptorSet(pipeline);
                     const BufferHandle uniform_buffer = m_sponza_shadow_uniform_buffers[draw_index];
-                    const size_t uniform_offset = m_renderer.getUniformRingBufferSlotOffset(uniform_buffer, slot);
                     if (!descriptor_set.isValid() ||
-                        !m_renderer.updateDescriptors(descriptor_set)
-                             .uniform<SponzaShadowUniforms>(multiPassSponzaShader::kShadowParams, uniform_buffer,
-                                                            uniform_offset)
-                             .sampledImage(multiPassSponzaShader::kBaseColorTexture, draw.material_textures.base_color)
-                             .sampler(multiPassSponzaShader::kMaterialSampler, draw.material_sampler)
-                             .ok())
+                        !checkDescriptorUpdate(
+                            m_renderer.updateDescriptors(descriptor_set)
+                                .uniformSlot<SponzaShadowUniforms>(multiPassSponzaShader::kShadowParams, uniform_buffer,
+                                                                   slot)
+                                .sampledImage(multiPassSponzaShader::kBaseColorTexture,
+                                              draw.material_textures.base_color)
+                                .sampler(multiPassSponzaShader::kMaterialSampler, draw.material_sampler)))
                     {
                         return false;
                     }
@@ -863,58 +862,53 @@ namespace kera
     {
         resources.composite_descriptor_set = m_renderer.createDescriptorSet(m_composite_pipeline);
         return resources.composite_descriptor_set.isValid() &&
-               m_renderer.updateDescriptors(resources.composite_descriptor_set)
-                   .sampledImage("sceneTexture", resources.scene)
-                   .sampler("sceneSampler", m_scene_sampler)
-                   .ok();
+               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.composite_descriptor_set)
+                                         .sampledImage("sceneTexture", resources.scene)
+                                         .sampler("sceneSampler", m_scene_sampler));
     }
 
     bool MultiPassRenderingSample::createShadowPreviewDescriptor(AttachmentResources& resources)
     {
         resources.shadow_preview_descriptor_set = m_renderer.createDescriptorSet(m_shadow_preview_pipeline);
         return resources.shadow_preview_descriptor_set.isValid() &&
-               m_renderer.updateDescriptors(resources.shadow_preview_descriptor_set)
-                   .sampledImage("shadowPreviewTexture", resources.shadow)
-                   .sampler("shadowPreviewSampler", m_shadow_inset_sampler)
-                   .ok();
+               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.shadow_preview_descriptor_set)
+                                         .sampledImage("shadowPreviewTexture", resources.shadow)
+                                         .sampler("shadowPreviewSampler", m_shadow_inset_sampler));
     }
 
     bool MultiPassRenderingSample::createShadowInsetDescriptor(AttachmentResources& resources)
     {
         resources.shadow_inset_descriptor_set = m_renderer.createDescriptorSet(m_shadow_inset_pipeline);
         return resources.shadow_inset_descriptor_set.isValid() &&
-               m_renderer.updateDescriptors(resources.shadow_inset_descriptor_set)
-                   .sampledImage("sceneTexture", resources.scene)
-                   .sampler("sceneSampler", m_scene_sampler)
-                   .sampledImage("shadowPreviewTexture", resources.shadow)
-                   .sampler("shadowPreviewSampler", m_shadow_inset_sampler)
-                   .ok();
+               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.shadow_inset_descriptor_set)
+                                         .sampledImage("sceneTexture", resources.scene)
+                                         .sampler("sceneSampler", m_scene_sampler)
+                                         .sampledImage("shadowPreviewTexture", resources.shadow)
+                                         .sampler("shadowPreviewSampler", m_shadow_inset_sampler));
     }
 
     bool MultiPassRenderingSample::createMsaaComparisonDescriptor(AttachmentResources& resources)
     {
         resources.msaa_comparison_descriptor_set = m_renderer.createDescriptorSet(m_msaa_comparison_pipeline);
         return resources.msaa_comparison_descriptor_set.isValid() &&
-               m_renderer.updateDescriptors(resources.msaa_comparison_descriptor_set)
-                   .sampledImage("sceneTexture", resources.scene)
-                   .sampler("sceneSampler", m_shadow_inset_sampler)
-                   .sampledImage("msaaReferenceTexture", resources.msaa_reference_scene)
-                   .sampler("msaaReferenceSampler", m_shadow_inset_sampler)
-                   .ok();
+               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.msaa_comparison_descriptor_set)
+                                         .sampledImage("sceneTexture", resources.scene)
+                                         .sampler("sceneSampler", m_shadow_inset_sampler)
+                                         .sampledImage("msaaReferenceTexture", resources.msaa_reference_scene)
+                                         .sampler("msaaReferenceSampler", m_shadow_inset_sampler));
     }
 
     bool MultiPassRenderingSample::createShadowComparisonDescriptor(AttachmentResources& resources)
     {
         resources.shadow_comparison_descriptor_set = m_renderer.createDescriptorSet(m_shadow_comparison_pipeline);
         return resources.shadow_comparison_descriptor_set.isValid() &&
-               m_renderer.updateDescriptors(resources.shadow_comparison_descriptor_set)
-                   .sampledImage("sceneTexture", resources.scene)
-                   .sampler("sceneSampler", m_scene_sampler)
-                   .sampledImage("shadowActiveTexture", resources.shadow_comparison_active_scene)
-                   .sampler("shadowActiveSampler", m_shadow_inset_sampler)
-                   .sampledImage("shadowReferenceTexture", resources.msaa_reference_scene)
-                   .sampler("shadowReferenceSampler", m_shadow_inset_sampler)
-                   .ok();
+               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.shadow_comparison_descriptor_set)
+                                         .sampledImage("sceneTexture", resources.scene)
+                                         .sampler("sceneSampler", m_scene_sampler)
+                                         .sampledImage("shadowActiveTexture", resources.shadow_comparison_active_scene)
+                                         .sampler("shadowActiveSampler", m_shadow_inset_sampler)
+                                         .sampledImage("shadowReferenceTexture", resources.msaa_reference_scene)
+                                         .sampler("shadowReferenceSampler", m_shadow_inset_sampler));
     }
 
     bool MultiPassRenderingSample::buildAttachmentResources(Extent2D extent, KeraAttachmentSampleCount sample_count,

@@ -28,6 +28,18 @@ namespace kera
     void sampleLogWarning(const std::string& message);
     void sampleLogError(const std::string& message);
 
+    inline bool checkDescriptorUpdate(const DescriptorSetWriter& writer)
+    {
+        const auto report = writer.validationReport();
+        for (size_t i = 0; i < report.issue_count; ++i)
+        {
+            const auto& issue = report.issues[i];
+            const std::string name = issue.name.size ? std::string(issue.name.data, issue.name.size) : "<unknown>";
+            sampleLogError("Descriptor '" + name + "': " + std::string(issue.message.data, issue.message.size));
+        }
+        return writer.ok();
+    }
+
     template <BufferElement T>
     bool validateSampleUniform(const Renderer& renderer, ShaderProgramHandle program, const char* name)
     {
