@@ -338,14 +338,15 @@ namespace kera
         return m_report.errorMessage();
     }
 
-    VertexInputLayoutBuilder& VertexInputLayoutBuilder::debugName(std::string name)
+    ReflectedVertexInputLayoutBuilder& ReflectedVertexInputLayoutBuilder::debugName(std::string name)
     {
         m_debug_name = std::move(name);
         return *this;
     }
 
-    VertexInputLayoutBuilder& VertexInputLayoutBuilder::vertexBinding(uint32_t binding, uint32_t stride,
-                                                                      EVertexInputRate input_rate)
+    ReflectedVertexInputLayoutBuilder& ReflectedVertexInputLayoutBuilder::vertexBinding(uint32_t binding,
+                                                                                        uint32_t stride,
+                                                                                        EVertexInputRate input_rate)
     {
         m_vertex_bindings.push_back({
             .binding = binding,
@@ -355,14 +356,17 @@ namespace kera
         return *this;
     }
 
-    VertexInputLayoutBuilder& VertexInputLayoutBuilder::field(std::string field_name, uint32_t binding, uint32_t offset,
-                                                              EVertexFormat format)
+    ReflectedVertexInputLayoutBuilder& ReflectedVertexInputLayoutBuilder::field(std::string field_name,
+                                                                                uint32_t binding, uint32_t offset,
+                                                                                EVertexFormat format)
     {
         return fieldIn({}, std::move(field_name), binding, offset, format);
     }
 
-    VertexInputLayoutBuilder& VertexInputLayoutBuilder::fieldIn(std::string parameter_name, std::string field_name,
-                                                                uint32_t binding, uint32_t offset, EVertexFormat format)
+    ReflectedVertexInputLayoutBuilder& ReflectedVertexInputLayoutBuilder::fieldIn(std::string parameter_name,
+                                                                                  std::string field_name,
+                                                                                  uint32_t binding, uint32_t offset,
+                                                                                  EVertexFormat format)
     {
         m_vertex_fields.push_back({
             .parameter_name = std::move(parameter_name),
@@ -374,7 +378,7 @@ namespace kera
         return *this;
     }
 
-    VertexInputLayoutBuildResult VertexInputLayoutBuilder::build(const SlangReflectionMetadata& reflection) &&
+    VertexInputLayoutBuildResult ReflectedVertexInputLayoutBuilder::build(const SlangReflectionMetadata& reflection) &&
     {
         RendererValidationReport report;
         VertexInputLayoutView view{
