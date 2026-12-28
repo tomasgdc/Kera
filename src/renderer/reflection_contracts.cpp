@@ -247,7 +247,11 @@ namespace kera
                     return false;
                 }
 
-                if (field->format != input.format)
+                // Reflection describes one location plus a count. Lower the host matrix
+                // here so only individual vector attributes reach the graphics backend.
+                const bool matrix = field->format == EVertexFormat::FLOAT4X4;
+                const auto attribute_format = matrix ? EVertexFormat::FLOAT4 : field->format;
+                if (attribute_format != input.format)
                 {
                     report.addIssue(prefix + "Vertex field '" + reflectedFieldLabel(input) +
                                     "' has the wrong format for the reflected shader input.");
@@ -262,11 +266,27 @@ namespace kera
                     return false;
                 }
 
-                const std::optional<uint32_t> format_size = vertexFormatSize(field->format);
+                const std::optional<uint32_t> format_size = vertexFormatSize(attribute_format);
                 if (!format_size)
                 {
                     report.addIssue(prefix + "Vertex field '" + reflectedFieldLabel(input) +
                                     "' uses an unsupported vertex format.");
+                    return false;
+                }
+
+                if (input.location_count != (matrix ? 4u : 1u))
+                {
+                    report.addIssue(prefix + "Vertex field '" + reflectedFieldLabel(input) +
+                                    "' has the wrong location count for the reflected shader input.");
+                    return false;
+                }
+
+                // Check the full expansion without overflowing offset + count * format_size.
+                if (field->offset > binding->stride ||
+                    input.location_count > (binding->stride - field->offset) / *format_size)
+                {
+                    report.addIssue(prefix + "Vertex field '" + reflectedFieldLabel(input) +
+                                    "' exceeds its binding stride.");
                     return false;
                 }
 
@@ -276,7 +296,7 @@ namespace kera
                         .location = input.location + index,
                         .binding = binding->binding,
                         .offset = field->offset + *format_size * index,
-                        .format = field->format,
+                        .format = attribute_format,
                     });
                 }
             }

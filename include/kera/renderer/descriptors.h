@@ -57,7 +57,8 @@ namespace kera
     {
         FLOAT2,
         FLOAT3,
-        FLOAT4
+        FLOAT4,
+        FLOAT4X4
     };
 
     enum class EVertexInputRate

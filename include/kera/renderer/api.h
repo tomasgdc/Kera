@@ -49,7 +49,8 @@ namespace kera
     {
         FLOAT2,
         FLOAT3,
-        FLOAT4
+        FLOAT4,
+        FLOAT4X4
     };
 
     enum class EVertexInputRate
@@ -348,13 +349,29 @@ namespace kera
             return result;
         }
 
-        /// @return A C view borrowing this layout's arrays, or an empty view on error.
+        /// @return A diagnostic with static lifetime, or an empty report on success.
+        KeraRendererValidationReport validationReport() const noexcept
+        {
+            static constexpr KeraRendererValidationIssue issues[] = {
+                {stringView("Vertex binding capacity exceeded."), {}, UINT32_MAX, UINT32_MAX},
+                {stringView("Vertex field capacity exceeded."), {}, UINT32_MAX, UINT32_MAX},
+                {stringView("Unknown vertex field selection."), {}, UINT32_MAX, UINT32_MAX},
+                {stringView("Duplicate vertex field selection."), {}, UINT32_MAX, UINT32_MAX},
+                {stringView("Ambiguous vertex field selection."), {}, UINT32_MAX, UINT32_MAX},
+            };
+            if (ok()) return {};
+            return {&issues[static_cast<size_t>(error) - 1], 1};
+        }
+
+        /// @return A C view borrowing this layout's arrays. Invalid layouts carry a zero-stride
+        /// binding so direct C consumers cannot mistake an error for a valid empty layout.
         /// Keep the layout alive for as long as the view is used.
         KeraVertexInputLayout view() const noexcept
         {
             if (!ok())
             {
-                return {};
+                static constexpr KeraVertexInputBindingDesc invalid{};
+                return {&invalid, 1, nullptr, 0};
             }
 
             return {
@@ -489,10 +506,10 @@ namespace kera
                 vertexBinding<T>(binding, rate);
                 for (const auto& member : StructTraits<T>::members)
                 {
-                    // A float4x4 maps to one named FLOAT4 field. Shader reflection
-                    // expands it into four consecutive locations at 16-byte intervals.
-                    fieldIn(parameter, member.name, binding, static_cast<uint32_t>(member.offset),
-                            kFormats[member.shader_type.columns - 2]);
+                    // Preserve the host shape until reflection checks the number of locations.
+                    const auto format = member.shader_type.rows == 4 ? KERA_VERTEX_FORMAT_FLOAT4X4
+                                                                     : kFormats[member.shader_type.columns - 2];
+                    fieldIn(parameter, member.name, binding, static_cast<uint32_t>(member.offset), format);
                 }
             }
             return *this;
@@ -873,6 +890,11 @@ namespace kera
             {
                 return {};
             }
+            if (!desc.vertex_input.ok())
+            {
+                keraLog(KERA_LOG_LEVEL_ERROR, desc.vertex_input.validationReport().issues[0].message);
+                return {};
+            }
             const KeraGraphicsPipelineCreateDesc abi_desc{
                 desc.shader_program,
                 desc.vertex_input.view(),
@@ -1001,6 +1023,10 @@ namespace kera
         KeraRendererValidationReport validateVertexInputLayout(KeraShaderProgramHandle shader_program,
                                                                const VertexInputLayout& vertex_input) const noexcept
         {
+            if (!vertex_input.ok())
+            {
+                return vertex_input.validationReport();
+            }
             return isValid() ? m_api->validate_vertex_input_layout(m_renderer, shader_program, vertex_input.view())
                              : KeraRendererValidationReport{};
         }
