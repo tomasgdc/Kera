@@ -3,17 +3,37 @@ Copyright 2026 Tomas Mikalauskas
 SPDX-License-Identifier: Apache-2.0
 -->
 
+[Kera](../README.md) / Renderer API · [Renderer ABI](RENDERER_ABI.md) · [Struct registration](STRUCT_REGISTRATION.md) · [Testing and validation](VALIDATION.md)
+
 # Kera renderer guide
 
 [Build Kera](../README.md#build-kera), then [run sample 0](../README.md#run-samples) (Basic Triangle).
-The application
-owns the SDL window and event loop. The C++ wrapper releases the renderer on destruction.
-You create, bind and release its resources.
 
-- [Draw a triangle](#draw-a-triangle) from setup through cleanup.
-- [Add instances](#add-an-instance-buffer) or [reuse a mesh for shadows](#select-fields-for-a-shadow-pass).
-- [Validate a camera uniform](#uniform-layout-validation) and [bind it for a frame](#descriptor-updates).
-- [Diagnose a layout error](#diagnose-a-layout-error) if pipeline creation fails.
+Your application owns the SDL window and event loop. You create and release
+graphics resources. The C++ wrapper destroys the renderer when it goes out of scope.
+
+| Task | Start here |
+| --- | --- |
+| Draw your first frame | [Layout](#automatic-vertex-layouts) → [Pipeline](#once-at-startup) → [Buffers](#typed-buffers) → [Draw](#every-frame) → [Cleanup](#at-shutdown) |
+| Draw multiple copies of a mesh | [Instance buffer](#add-an-instance-buffer) → [Camera](#uniform-layout-validation) → [Descriptor sets](#descriptor-updates) |
+| Reuse a mesh in a shadow pass | [Select vertex fields](#select-fields-for-a-shadow-pass) |
+| Troubleshoot pipeline creation | [Diagnose a layout error](#diagnose-a-layout-error) |
+| Check resource lifetimes | [Public API and ownership](#public-api-and-ownership) |
+
+## How reflection works
+
+When you create a shader program, Kera compiles the Slang stages and stores
+their input and resource declarations. It uses that information at three points:
+
+| When | You supply | Kera does |
+| --- | --- | --- |
+| Create a pipeline | Vertex and instance layouts | Matches fields by name, checks formats and assigns the shader's attribute locations |
+| Create a descriptor set | A pipeline and a set index (default: 0) | Allocates a set using the layout derived during pipeline creation |
+| Update a descriptor | A shader variable name and a resource | Resolves the binding, checks the resource kind and writes the descriptor |
+
+Reflection cannot tell Kera how C++ stores your data. [Struct registration](STRUCT_REGISTRATION.md)
+provides the member names, types and byte offsets. It does not allocate buffers,
+upload data or change the order of fields in memory.
 
 ## Draw a triangle
 
@@ -76,7 +96,8 @@ auto pipeline = renderer.createGraphicsPipeline({
 
 Check `renderer.isValid()`, `program.isValid()` and `pipeline.isValid()`.
 Kera reports failures through return values and validation reports rather than
-exceptions. Pipeline creation validates the layout automatically. If the
+exceptions. Pipeline creation validates the layout automatically. If the pipeline is invalid,
+[check the shader inputs](#diagnose-a-layout-error). If the
 pipeline is invalid, [check the shader inputs](#diagnose-a-layout-error).
 
 ### Typed buffers
@@ -173,9 +194,12 @@ Use string literals or keep the names alive for the lifetime of the layout.
 
 ### Uniform layout validation
 
-Check the C++ layout after compiling the shader and before creating the
-pipeline. **Without registration, Kera checks only the total byte size**,
-including padding.
+Pipeline creation does not inspect your C++ camera type. To catch mistakes
+at startup, call `validateUniformLayout<Camera>()` after creating the program.
+Typed descriptor writes also check the layout when the renderer supports it.
+
+**Without registration, Kera checks only the total byte size**, including
+padding. Two structs can have the same size but different field offsets.
 
 **Register the camera at global scope.** Map the matrix type once in a
 shared header. Skip the GLM mappings if your project already defines them.
@@ -201,8 +225,9 @@ KERA_STRUCT(Camera,
 
 **At startup, compile the instanced shader and check the camera.**
 
-Pass the shader variable name (`"globalParams"`), not the C++ type name
-(`"Camera"`). In a setup function that returns `bool`:
+The shader declares `ParameterBlock<Uniforms> globalParams`. Pass
+`"globalParams"`, not `"Uniforms"` or `"Camera"`. This example belongs in a
+setup function that returns `bool`:
 
 ```cpp
 auto program = renderer.createGraphicsShaderProgram({
@@ -222,7 +247,11 @@ if (report.issue_count != 0)
 }
 ```
 
-Kera matches fields by name, then checks offsets, sizes, scalar types and
+The program check searches all descriptor sets and needs a unique binding
+name. A typed descriptor write checks only the selected set. Both checks
+support constant buffers and parameter blocks.
+
+Kera matches registered fields by name, then checks offsets, sizes, scalar types and
 dimensions. Changing registration order does not change the memory layout.
 If names differ, use `KERA_MEMBER_AS(view_matrix, "view")`.
 
@@ -231,12 +260,14 @@ structs, array strides and matrix storage.
 
 ### Descriptor updates
 
-A descriptor set connects shader variables to resources. A ring buffer gives
-each frame in flight its own camera data so the CPU doesn't overwrite data
-the GPU is still reading. Use one descriptor set per slot.
+A descriptor set connects shader variables to resources. The camera buffer
+uses a ring of slots. Allocate enough slots for all frames in flight so a new
+upload does not overwrite data the GPU is still reading. This example uses
+three slots and one descriptor set per slot.
 
-Upload one identity transform. This draws one triangle before you add more instances. The layout, not the upload function, tells
-Kera to advance this buffer once per instance.
+Start with one identity transform so the triangle stays in its original position.
+The layout tells Kera to read one transform per instance. To draw more copies,
+add a transform for each one.
 
 ```cpp
 const InstanceData instances[] = {
@@ -315,20 +346,25 @@ See [Instanced Triangle](../samples/instanced_triangle_sample.cpp) for the full 
 
 ### Choose a uniform overload
 
-The overload you choose determines whether Kera checks the layout before writing.
+Prefer a typed buffer for per-frame data. Passing a raw handle instead of the
+typed buffer changes how Kera selects the byte offset, even if you specify a type.
 
-| Call | Layout check |
-| --- | --- |
-| `writer.uniform("globalParams", camera)` | Infers `Camera` from `UniformBuffer<Camera>` |
-| `writer.uniform<Camera>("globalParams", handle)` | Uses the explicit `Camera` type |
-| `writer.uniform("globalParams", handle, offset, range)` | Skips layout validation |
+| Call | Layout check | Buffer region |
+| --- | --- | --- |
+| `writer.uniform("globalParams", camera)` | Inferred `Camera` | Current frame's slot, or offset zero without a frame |
+| `writer.uniformSlot("globalParams", camera, slot)` | Inferred `Camera` | Explicit ring slot |
+| `writer.uniform<Camera>("globalParams", handle)` | Explicit `Camera` | Offset zero unless you pass a byte offset |
+| `writer.uniform("globalParams", handle, offset, range)` | No C++ layout check | Explicit byte offset and range |
+
+Typed writes bind `sizeof(Camera)` bytes. Kera can reuse a successful layout
+check for the same descriptor set, binding name and C++ type.
 
 On a mismatch, `writer.ok()` returns `false` and `writer.validationReport()`
 lists the issues. The writer skips that write and the rest of the chain.
 Earlier writes remain in effect.
 
-Copy any messages you need before the next validation call on the same renderer
-or before destroying it.
+Copy diagnostics while the writer is alive and before the next validation
+call on the same renderer.
 
 ## Vertex layout reference
 
@@ -346,7 +382,9 @@ constexpr auto alphaTested = meshLayout.only("position", "uv");
 static_assert(opaque.ok() && alphaTested.ok());
 ```
 
-`only()` selects registered shader names in the requested order. It keeps the
+`only()` takes registered shader field names, not C++ aliases or semantics.
+Each requested name must match exactly one field across all streams.
+It returns the fields in the requested order. It keeps the
 original bindings, offsets and stride, so you do not need to repack the mesh.
 
 ### Diagnose a layout error

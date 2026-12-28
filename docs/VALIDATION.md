@@ -3,9 +3,15 @@ Copyright 2026 Tomas Mikalauskas
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Kera Validation
+[Kera](../README.md) / [Renderer API](RENDERER_API.md) · [Renderer ABI](RENDERER_ABI.md) · [Struct registration](STRUCT_REGISTRATION.md) · Testing and validation
 
-## Default Validation
+# Testing and validation
+
+[Quick tests](#default-validation) · [Filter tests](#ctest-labels) ·
+[GPU tests](#run-vulkan-smoke-tests) · [Frame capture](#capture-a-frame) ·
+[Shader checks](#shader-contracts) · [CI](#github-actions)
+
+## Default validation
 
 After [building Kera](../README.md#build-kera), run the quick tests
 from the repository root. No GPU or display is required.
@@ -26,85 +32,46 @@ Remove `-L quick` for the full suite. GPU smoke tests skip unless you set
 `KERA_RUN_GPU_SMOKE=1`. See [CTest labels](#ctest-labels) to narrow a failure
 or [GPU smoke logs](#gpu-smoke-logs) to inspect a sample run.
 
-## GitHub Actions
+## CTest labels
 
-The Windows build workflow runs two validation lanes on the self-hosted Windows runner:
-
-- `Windows debug validation` builds `kera_unit_tests` and runs
-  `ctest --test-dir build/windows-debug -C Debug -L quick --output-on-failure`.
-- `Windows Vulkan smoke` builds `kera_samples` plus `kera_ppm_metrics`, sets
-  `KERA_RUN_GPU_SMOKE=1`, and runs
-  `ctest --test-dir build/windows-debug -C Debug -L vulkan --output-on-failure`.
-
-The workflow also runs `WSL Linux build and quick tests` on the same Windows runner. It uses the installed
-Ubuntu WSL distribution to build the Linux targets and run `ctest --test-dir build/linux-debug -L quick`.
-This lane does not launch GPU-backed samples; those remain in the Windows Vulkan smoke lane.
-
-The Vulkan smoke job expects a runner with a Vulkan runtime and validation layers. If it fails, the
-workflow uploads sample logs and visual-regression captures from
-`build/windows-debug/samples/Debug`.
-
-## CTest Labels
-
-List registered tests:
+Use `-N` to list tests without running them. Use `-L` to select a group:
+`quick` for host checks, `shader` for shader contracts or `vulkan` for GPU tests.
 
 ```powershell
 ctest --test-dir build/windows-debug -C Debug -N
-```
-
-Run only fast host-side tests:
-
-```powershell
-ctest --test-dir build/windows-debug -C Debug -L quick --output-on-failure
-```
-
-The C++ unit-style tests are consolidated into one GoogleTest executable, `kera_unit_tests`.
-CTest keeps focused entries with labels by running that binary with `--gtest_filter`, so renderer,
-API, glTF, logger, repo-policy, and static Slang shader-contract lanes remain individually
-selectable while sharing one test binary. The repo-policy filters cover STL-free ABI headers,
-sample public-API includes, and logging facade rules.
-
-Run shader contract tests:
-
-```powershell
 ctest --test-dir build/windows-debug -C Debug -L shader --output-on-failure
 ```
 
-Run registered Vulkan sample smoke lanes without launching the GPU-backed sample:
+On Linux, replace `--test-dir build/windows-debug -C Debug` with
+`--test-dir build/linux-debug`. To rerun only failures, replace the label
+filter with `--rerun-failed`.
 
-```powershell
-ctest --test-dir build/windows-debug -C Debug -L vulkan --output-on-failure
-```
+## Run Vulkan smoke tests
 
-Run GPU-backed sample smoke lanes:
+Use a machine with a Vulkan device, a display and the validation layers.
+In PowerShell, enable GPU tests for the current session:
 
 ```powershell
 $env:KERA_RUN_GPU_SMOKE = '1'
 ctest --test-dir build/windows-debug -C Debug -L vulkan --output-on-failure
 ```
 
-## GPU Smoke Logs
+Set `$env:KERA_RUN_GPU_SMOKE = '0'` to skip GPU tests again.
 
-When `KERA_RUN_GPU_SMOKE=1` is set, sample smoke logs are written beside the sample executable:
+## GPU smoke logs
 
-- `build/windows-debug/samples/Debug/kera_validation_smoke.log`
-- `build/windows-debug/samples/Debug/kera_resize_smoke.log`
-- `build/windows-debug/samples/Debug/kera_many_lights_smoke.log`
-- `build/windows-debug/samples/Debug/kera_depth_smoke.log`
-- `build/windows-debug/samples/Debug/kera_many_lights_resize_smoke.log`
-- `build/windows-debug/samples/Debug/kera_instanced_resize_smoke.log`
-- `build/windows-debug/samples/Debug/kera_damaged_helmet_smoke.log`
-- `build/windows-debug/samples/Debug/kera_damaged_helmet_ibl_smoke.log`
-- `build/windows-debug/samples/Debug/kera_damaged_helmet_zero_resize_smoke.log`
-- `build/windows-debug/samples/Debug/kera_damaged_helmet_visual_regression_smoke.log`
-- `build/windows-debug/samples/Debug/kera_damaged_helmet_back_visual_smoke.log`
-- `build/windows-debug/samples/Debug/kera_damaged_helmet_gamma_audit_smoke.log`
-- `build/windows-debug/samples/Debug/kera_damaged_helmet_ibl_visual_smoke.log`
+Look beside the sample executable for the log matching the failed test.
+For example, the resize test writes `kera_resize_smoke.log`.
+To find validation errors across all Windows Debug smoke logs:
 
-## Frame Capture Lane
+```powershell
+Select-String -Path 'build/windows-debug/samples/Debug/*_smoke.log' -SimpleMatch '[ERROR] Vulkan validation:'
+```
 
-Use this lane when validation passes but rendered output, image layouts, descriptors, or pass ordering need visible
-proof.
+## Capture a frame
+
+If tests pass but the image looks wrong, inspect the render passes in a frame
+capture. Start with sample 2 (Many Lights).
 
 RenderDoc capture through the repo script:
 
@@ -124,27 +91,40 @@ Nsight Graphics launch sheet:
 tools/CaptureKeraFrame.ps1 -Tool Nsight -SampleIndex 2 -Frames 2
 ```
 
-Expected first capture target:
+In the capture, check that the geometry pass writes to an offscreen color
+target and clears its depth attachment. The lighting pass should sample
+the **color target** using a sampled image and a sampler. Check the log for
+`[ERROR] Vulkan validation:` messages.
 
-- sample index `2` (`InstancedTriangleManyLightsSample`)
-- geometry pass writes an offscreen render target
-- geometry pass clears and uses a depth attachment
-- lighting pass samples that texture through sampled-image and sampler descriptors
-- validation output should contain no `[ERROR] Vulkan validation:` lines
+## Shader contracts
 
-## Shader Contract Lane
+Choose a test based on where the failure occurs. Run
+`ctest --test-dir build/windows-debug -C Debug -R <name> --output-on-failure`
+with one of the test names below in place of `<name>`.
 
-Kera uses Slang shader sources, with validation split into two useful layers:
+| Symptom | Test name |
+| --- | --- |
+| Generated vertex layout or typed descriptor write is incorrect | `kera_unit_renderer_public_api_tests` |
+| Vertex fields, matrix locations or strides fail validation | `kera_unit_reflection_contracts_tests` |
+| A registered uniform differs from its shader block | `kera_unit_struct_layout_tests` |
+| Uniform metadata is missing or parsed incorrectly | `kera_unit_uniform_metadata_tests` |
+| Runtime reflection differs from compiler output | `kera_slang_reflection_tests` |
 
-- `kera_slang_reflection_tests` owns external `slangc` orchestration. It emits reflection JSON and
-  SPIR-V, checks key JSON tokens, then invokes `kera_unit_tests` with
+### What the reflection tests compare
+
+- `kera_slang_reflection_tests` runs `slangc` to generate reflection JSON and
+  SPIR-V. It checks key JSON tokens, then invokes `kera_unit_tests` with
   `KeraSlangReflectionMetadata.GeneratedJsonContracts`. The test compares uniform member
   layouts from the generated JSON with runtime reflection for the triangle matrices and
   the nested array of 64 lights.
 - `kera_unit_uniform_metadata_tests` exercises the JSON parser with inline data, including
   multidimensional arrays, unknown scalar types and mixed resource bindings.
-- Runtime shader-program creation compiles and reflects Slang stages through the Slang API, then
-  stores merged typed metadata on the shader-program resource.
+
+### How runtime reflection works
+
+Kera compiles each Slang stage at runtime and stores the combined reflection
+metadata on the shader program. The application does not need the JSON or
+SPIR-V files generated by the tests.
 
 The runtime reflection path keeps the linked-program session, module, entry point, and composite
 component alive while calling `getLayout()` and `toJson()`. The JSON is parsed into
@@ -161,26 +141,23 @@ The [uniform layout](RENDERER_API.md#uniform-layout-validation) tests check for
 mismatched field names, offsets, sizes and types. The public API tests verify that
 a mismatch blocks the descriptor write.
 
-Pipeline creation can derive descriptor set layouts from shader-program reflection when samples
-leave descriptor sets empty. This keeps descriptor names, bindings, and descriptor kinds owned by
-the Slang source instead of duplicated in sample code.
+For the application-side checks, see [vertex layout diagnostics](RENDERER_API.md#diagnose-a-layout-error)
+and [descriptor updates](RENDERER_API.md#descriptor-updates).
 
-The common STL-free sample path is:
+## GitHub Actions
 
-- `createGraphicsShaderProgram()` builds a two-stage graphics program from one Slang file.
-- [Vertex layouts](RENDERER_API.md#automatic-vertex-layouts) use `vertexLayout<T>()` for one buffer
-  or `VertexInputLayoutBuilder` for multiple vertex and instance buffers.
-- `createGraphicsPipeline(GraphicsPipelineCreateDesc)` validates that vertex input layout against
-  stored shader-program reflection and derives descriptor layouts from Slang metadata.
-- `validateVertexInputLayout()` can run the same field-layout validation as a preflight diagnostic
-  before pipeline creation.
-- `updateDescriptors()` updates descriptors by reflected shader variable name and returns an
-  accumulated `ok()` result.
+The Windows build workflow runs two Windows jobs on the self-hosted Windows runner:
 
-This lane proves that samples do not need private renderer reflection headers, that reflected vertex
-attributes map cleanly to host bindings, and that missing, ambiguous, duplicate, unused, wrong-format,
-zero-stride, or duplicate-binding field mappings are rejected.
+- `Windows debug validation` builds `kera_unit_tests` and runs
+  `ctest --test-dir build/windows-debug -C Debug -L quick --output-on-failure`.
+- `Windows Vulkan smoke` builds `kera_samples` plus `kera_ppm_metrics`, sets
+  `KERA_RUN_GPU_SMOKE=1`, and runs
+  `ctest --test-dir build/windows-debug -C Debug -L vulkan --output-on-failure`.
 
-The sample shaders avoid manual `register(...)` bindings where Slang reflection can supply layout
-data, and single-set reflected pipelines can allocate and bind descriptor sets without repeating the
-reflected set index in sample code.
+The workflow also runs `WSL Linux build and quick tests` on the same Windows runner. It uses the installed
+Ubuntu WSL distribution to build the Linux targets and run `ctest --test-dir build/linux-debug -L quick`.
+The WSL job runs only host tests. GPU tests run on Windows.
+
+The Vulkan smoke job expects a runner with a Vulkan runtime and validation layers. If it fails, the
+workflow uploads sample logs and visual-regression captures from
+`build/windows-debug/samples/Debug`.

@@ -3,22 +3,42 @@ Copyright 2026 Tomas Mikalauskas
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Kera - Cross-Platform Rendering Library
+# Kera
 
-Kera is a C++20 rendering library for Vulkan 1.3 and SDL3. Write a Slang shader,
-register your C++ vertex fields, and Kera checks that the two agree when you
-create a pipeline.
+Kera is a cross-platform C++20 rendering library built on Vulkan 1.3 and SDL3.
+Kera compiles Slang shaders at runtime. It reads the shader declarations
+through reflection, so you don't have to repeat attribute locations or
+descriptor binding numbers in C++.
 
-[Renderer API](docs/RENDERER_API.md) |
-[Register a struct](docs/STRUCT_REGISTRATION.md) |
-[Run tests](docs/VALIDATION.md) |
-[Use the C ABI](docs/RENDERER_ABI.md)
+[Build Kera](#build-kera) · [Run samples](#run-samples) · [Screenshots](#screenshots)
+
+## What Slang reflection does
+
+- **Vertex inputs:** When you create a graphics pipeline, Kera matches vertex
+  and instance fields by name, checks their formats and reads attribute
+  locations from the shader.
+- **Uniform buffers:** You can check a C++ type against a shader block at
+  startup. Typed descriptor writes also check the layout. Kera compares field
+  names, types, offsets and sizes for registered structs. For unregistered
+  types, it compares only the total byte size.
+- **Resource bindings:** Kera derives descriptor set layouts from the shader.
+  You supply the uniform buffers, sampled textures and samplers by name.
+
+## Documentation
+
+- [Renderer API](docs/RENDERER_API.md) — Create a pipeline and draw your first frame.
+- [Struct registration](docs/STRUCT_REGISTRATION.md) — Map C++ fields to shader inputs and uniforms.
+- [Testing and validation](docs/VALIDATION.md) — Run host tests and Vulkan smoke tests.
+- [Renderer ABI](docs/RENDERER_ABI.md) — Use the C interface across shared library boundaries.
 
 ## Build Kera
 
-Install Git, CMake 3.25+ and the Vulkan SDK. On Windows, install Visual Studio
-2026 with **Desktop development with C++**. On Linux, use a C++20 compiler
-and Ninja. Running samples requires a Vulkan 1.3 device and a display.
+Install Git, CMake 3.25 or later, and the Vulkan SDK. You also need:
+
+- **Windows:** Visual Studio 2026 with the **Desktop development with C++** workload.
+- **Linux:** a C++20 compiler and Ninja.
+
+Clone the repository with its dependencies:
 
 ```bash
 git clone --recursive https://github.com/tomasgdc/Kera.git
@@ -27,7 +47,7 @@ cd Kera
 
 Already cloned? Run `git submodule update --init --recursive` from the repository root.
 
-Run the Debug build for your platform:
+From the repository root, run the Debug build for your platform:
 
 - **Windows (PowerShell):** `.\build-windows.ps1`
 - **Linux (Bash):** `bash ./build-linux.sh`
@@ -36,6 +56,8 @@ Both scripts configure and build the library and samples. Without a GPU or
 display, you can still [run the host tests](docs/VALIDATION.md#default-validation).
 
 ## Run samples
+
+To run the samples, you need a Vulkan 1.3 device and a display.
 
 - **Windows (PowerShell):** `.\run-windows-sample.ps1`
 - **Linux (Bash):** `bash ./run-linux-sample.sh`
@@ -62,7 +84,7 @@ append `-SampleIndex 0` on Windows or `--sample-index 0` on Linux, replacing
   `bash ./generate-linux-project.sh`.
 - **CMake directly:** run `cmake --preset windows-debug` then
   `cmake --build --preset windows-debug`. Substitute `linux-debug` on Linux.
-  The default is a shared library. See [presets](CMakePresets.json) for static builds.
+  Kera builds a shared library by default. See [presets](CMakePresets.json) for static builds.
 - **GPU timing check:** pass `-PerformanceSmoke` or `--performance-smoke` to
   the run script. This checks timestamp collection, not a frame-time target.
 
@@ -76,7 +98,7 @@ append `-SampleIndex 0` on Windows or `--sample-index 0` on Linux, replacing
 
 ![Damaged Helmet IBL screenshot](screenshots/Damaged-Helmet-IBL-2026-12-19%20113956.png)
 
-## Project Structure
+## Project structure
 
 ```text
 include/kera/          Public API/ABI headers and internal headers used by the build
