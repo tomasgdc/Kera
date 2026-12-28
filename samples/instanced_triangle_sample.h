@@ -52,4 +52,7 @@ namespace kera
 
 }  // namespace kera
 
-KERA_STRUCT(kera::InstancedTriangleUniforms, KERA_MEMBER(projection), KERA_MEMBER(view));
+KERA_STRUCT(kera::InstancedTriangleUniforms,
+    KERA_MEMBER(projection),
+    KERA_MEMBER(view)
+);

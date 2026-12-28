@@ -22,9 +22,34 @@ namespace
         glm::mat4 projection;
         glm::mat4 view;
     };
+
+    struct LightData
+    {
+        glm::vec4 position_radius;
+        glm::vec4 color_intensity;
+    };
+
+    struct LightingUniforms
+    {
+        glm::vec4 ambient_time_light_count;
+        std::array<LightData, 64> lights;
+    };
 }
 
-KERA_STRUCT(GeometryUniforms, KERA_MEMBER(projection), KERA_MEMBER(view));
+KERA_STRUCT(GeometryUniforms,
+    KERA_MEMBER(projection),
+    KERA_MEMBER(view)
+);
+
+KERA_STRUCT(LightData,
+    KERA_MEMBER_AS(position_radius, "positionRadius"),
+    KERA_MEMBER_AS(color_intensity, "colorIntensity")
+);
+
+KERA_STRUCT(LightingUniforms,
+    KERA_MEMBER_AS(ambient_time_light_count, "ambientTimeLightCount"),
+    KERA_MEMBER(lights)
+);
 
 namespace kera
 {
@@ -41,18 +66,6 @@ namespace kera
         struct InstanceData
         {
             glm::mat4 model_matrix;
-        };
-
-        struct LightData
-        {
-            glm::vec4 position_radius;
-            glm::vec4 color_intensity;
-        };
-
-        struct LightingUniforms
-        {
-            glm::vec4 ambient_time_light_count;
-            std::array<LightData, 64> lights;
         };
 
         namespace manyLightsShader
@@ -133,7 +146,6 @@ namespace kera
             .debug_name = {},
         });
 
-        // LightingUniforms contains an array of LightData, so only its total size is checked.
         return m_lighting_shader_program.isValid() &&
                validateSampleUniform<LightingUniforms>(m_renderer, m_lighting_shader_program,
                                                        manyLightsShader::kLightingParams);

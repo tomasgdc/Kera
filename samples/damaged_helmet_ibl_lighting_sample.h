@@ -15,6 +15,24 @@
 namespace kera
 {
 
+    struct DamagedHelmetIBLUniforms
+    {
+        glm::mat4 model;
+        glm::mat4 view;
+        glm::mat4 projection;
+        glm::mat4 inverse_view;
+        glm::mat4 inverse_projection;
+        glm::vec4 camera_position;
+        glm::vec4 light_direction_ambient;
+        glm::vec4 base_color_factor;
+        glm::vec4 emissive_factor_normal_scale;
+        glm::vec4 metallic_roughness_occlusion;
+        glm::vec4 alpha_mode_cutoff_reflection_exposure;
+        glm::vec4 debug_view_gamma;
+        glm::vec4 padding2;
+        glm::vec4 sh_coefficient[9];
+    };
+
     class DamagedHelmetIBLLightingSample : public Sample
     {
     public:
@@ -30,23 +48,7 @@ namespace kera
         ClearColorValue getClearColor() const override;
 
     private:
-        struct HelmetUniforms
-        {
-            glm::mat4 model;
-            glm::mat4 view;
-            glm::mat4 projection;
-            glm::mat4 inverse_view;
-            glm::mat4 inverse_projection;
-            glm::vec4 camera_position;
-            glm::vec4 light_direction_ambient;
-            glm::vec4 base_color_factor;
-            glm::vec4 emissive_factor_normal_scale;
-            glm::vec4 metallic_roughness_occlusion;
-            glm::vec4 alpha_mode_cutoff_reflection_exposure;
-            glm::vec4 debug_view_gamma;
-            glm::vec4 padding2;
-            glm::vec4 sh_coefficient[9];
-        };
+        using HelmetUniforms = DamagedHelmetIBLUniforms;
 
         bool createShaderPrograms();
         bool loadGltfModelResources();
@@ -84,3 +86,20 @@ namespace kera
     };
 
 }  // namespace kera
+
+KERA_STRUCT(kera::DamagedHelmetIBLUniforms,
+    KERA_MEMBER(model),
+    KERA_MEMBER(view),
+    KERA_MEMBER(projection),
+    KERA_MEMBER_AS(inverse_view, "inverseView"),
+    KERA_MEMBER_AS(inverse_projection, "inverseProjection"),
+    KERA_MEMBER_AS(camera_position, "cameraPosition"),
+    KERA_MEMBER_AS(light_direction_ambient, "lightDirectionAmbient"),
+    KERA_MEMBER_AS(base_color_factor, "baseColorFactor"),
+    KERA_MEMBER_AS(emissive_factor_normal_scale, "emissiveFactorNormalScale"),
+    KERA_MEMBER_AS(metallic_roughness_occlusion, "metallicRoughnessOcclusion"),
+    KERA_MEMBER_AS(alpha_mode_cutoff_reflection_exposure, "alphaModeCutoffReflectionExposure"),
+    KERA_MEMBER_AS(debug_view_gamma, "debugViewGamma"),
+    KERA_MEMBER(padding2),
+    KERA_MEMBER_AS(sh_coefficient, "shCoefficients")
+);

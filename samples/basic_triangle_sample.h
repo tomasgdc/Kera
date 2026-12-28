@@ -39,4 +39,7 @@ namespace kera
 
 }  // namespace kera
 
-KERA_STRUCT(kera::TriangleVertex, KERA_MEMBER(position), KERA_MEMBER(color));
+KERA_STRUCT(kera::TriangleVertex,
+    KERA_VECTOR_MEMBER(position),
+    KERA_VECTOR_MEMBER(color)
+);

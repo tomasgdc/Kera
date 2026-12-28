@@ -79,11 +79,16 @@ namespace kera
 
 }  // namespace kera
 
-KERA_STRUCT(kera::DamagedHelmetUniforms, KERA_MEMBER(model), KERA_MEMBER(view), KERA_MEMBER(projection),
-            KERA_MEMBER_AS(camera_position, "cameraPosition"),
-            KERA_MEMBER_AS(light_direction_ambient, "lightDirectionAmbient"),
-            KERA_MEMBER_AS(base_color_factor, "baseColorFactor"),
-            KERA_MEMBER_AS(emissive_factor_normal_scale, "emissiveFactorNormalScale"),
-            KERA_MEMBER_AS(metallic_roughness_occlusion, "metallicRoughnessOcclusion"),
-            KERA_MEMBER_AS(alpha_mode_cutoff_reflection_exposure, "alphaModeCutoffReflectionExposure"),
-            KERA_MEMBER_AS(debug_view_gamma, "debugViewGamma"), KERA_MEMBER(padding2));
+KERA_STRUCT(kera::DamagedHelmetUniforms,
+    KERA_MEMBER(model),
+    KERA_MEMBER(view),
+    KERA_MEMBER(projection),
+    KERA_MEMBER_AS(camera_position, "cameraPosition"),
+    KERA_MEMBER_AS(light_direction_ambient, "lightDirectionAmbient"),
+    KERA_MEMBER_AS(base_color_factor, "baseColorFactor"),
+    KERA_MEMBER_AS(emissive_factor_normal_scale, "emissiveFactorNormalScale"),
+    KERA_MEMBER_AS(metallic_roughness_occlusion, "metallicRoughnessOcclusion"),
+    KERA_MEMBER_AS(alpha_mode_cutoff_reflection_exposure, "alphaModeCutoffReflectionExposure"),
+    KERA_MEMBER_AS(debug_view_gamma, "debugViewGamma"),
+    KERA_MEMBER(padding2)
+);
