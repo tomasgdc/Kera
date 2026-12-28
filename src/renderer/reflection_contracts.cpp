@@ -548,7 +548,7 @@ namespace kera
             if (shader.matrix_order != EMatrixOrder::UNKNOWN &&
                 static_cast<uint8_t>(shader.matrix_order) != type.matrix_order)
             {
-                const auto orderName = [](EMatrixOrder order) -> std::string
+                const auto order_name = [](EMatrixOrder order) -> std::string
                 {
                     if (order == EMatrixOrder::ROW_MAJOR)
                     {
@@ -562,8 +562,8 @@ namespace kera
                     return "unknown";
                 };
 
-                context.issue(path, "matrix storage order expected " + orderName(shader.matrix_order) + ", C++ has " +
-                                        orderName(static_cast<EMatrixOrder>(type.matrix_order)) + ".");
+                context.issue(path, "matrix storage order expected " + order_name(shader.matrix_order) + ", C++ has " +
+                                        order_name(static_cast<EMatrixOrder>(type.matrix_order)) + ".");
             }
         }
 
@@ -727,10 +727,13 @@ namespace kera
         {
             std::vector<KeraUniformField> fields;
             for (const auto& field : std::span(layout.members, layout.member_count))
-                fields.push_back({field.name,
-                                  field.offset,
-                                  field.size,
-                                  {.scalar = field.scalar, .rows = field.rows, .columns = field.columns}});
+            {
+                KeraUniformType type{};
+                type.scalar = field.scalar;
+                type.rows = field.rows;
+                type.columns = field.columns;
+                fields.push_back({field.name, field.offset, field.size, type});
+            }
             validateUniformMembers(context, binding->uniform_members, fields, {});
         }
         return report;

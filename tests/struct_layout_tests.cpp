@@ -141,7 +141,7 @@ static_assert(kera::detail::kUniformType<std::array<float, 0>>.element == nullpt
 
 TEST(KeraStructLayout, RecursiveUniformContracts)
 {
-    constexpr const char* json = R"({
+    constexpr const char* kJson = R"({
     "parameters":[{"name":"scene","type":{"kind":"constantBuffer",
     "elementVarLayout":{"binding":{"kind":"uniform","size":144}},
     "elementType":{"kind":"struct","fields":[
@@ -158,7 +158,7 @@ TEST(KeraStructLayout, RecursiveUniformContracts)
     "elementType":{"kind":"scalar","scalarType":"float32"}}}
     ]}}}]})";
     kera::SlangReflectionMetadata reflection;
-    ASSERT_TRUE(kera::parseSlangReflectionMetadata(json, reflection));
+    ASSERT_TRUE(kera::parseSlangReflectionMetadata(kJson, reflection));
     auto validate = [&]
     {
         return kera::validateUniformLayout(&reflection, "scene", kera::detail::uniformLayout<layout_tests::Lighting>());
