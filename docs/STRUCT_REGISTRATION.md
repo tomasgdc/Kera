@@ -3,11 +3,22 @@ Copyright 2026 Tomas Mikalauskas
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Registering C++ structures
+[Kera](../README.md) / [Renderer API](RENDERER_API.md) · [Rendering features](RENDERING_FEATURES.md) · [Renderer ABI](RENDERER_ABI.md) · Struct registration · [Testing and validation](VALIDATION.md)
 
-Register a C++ struct once so Kera can build a vertex layout or check a
-uniform buffer against a shader. Without registration, Kera checks only
-the total size of a uniform block.
+# Register C++ structs
+
+Slang reflection describes the shader. Registration describes your C++ type.
+`KERA_STRUCT` records member names, types, sizes and offsets at compile time.
+It does not upload data, reorder members or add padding.
+
+- **Vertices:** register the fields, then [generate a layout](RENDERER_API.md#automatic-vertex-layouts).
+- **Uniforms:** register for [field-by-field checks](RENDERER_API.md#uniform-layout-validation).
+  Without registration, Kera checks only the total byte size.
+- **Buffer uploads only:** registration is not required. Use standard-layout,
+  trivially copyable values.
+
+[Member macros](#choose-a-member-macro) · [Custom types](#shader-type-deduction) ·
+[Arrays and nested structs](#uniform-storage) · [Inspect a registration](#inspect-a-registration)
 
 ## Register a struct
 
@@ -32,9 +43,9 @@ KERA_STRUCT(game::Camera,
 );
 ```
 
-Here the shader expects `float3 position` and `float exposure`. Kera gets
-each field's offset and size from C++. Registration does not rearrange data
-or add padding.
+This is a **uniform** example. The shader expects `float3 position` and
+`float exposure`. For a [vertex layout](RENDERER_API.md#automatic-vertex-layouts),
+use only supported vertex formats: `float2`, `float3`, `float4` or packed `float4x4`.
 
 ## Choose a member macro
 
@@ -45,7 +56,7 @@ or add padding.
 | `float color[4]` | `float4 color` | `KERA_VECTOR_MEMBER(color)` |
 | `float weights[4]` | `float weights[4]` | `KERA_MEMBER(weights)` |
 
-For uniforms, **a vector is not an array**. Use `KERA_VECTOR_MEMBER` for
+**For uniforms, a vector is not an array.** Use `KERA_VECTOR_MEMBER` for
 a raw C array of two to four scalars that represents one vector. Use
 `KERA_MEMBER` for a mapped vector type such as `glm::vec4`.
 
@@ -55,7 +66,7 @@ copyable structs without bit-fields.
 
 ## Shader type deduction
 
-Kera knows `float`, `double`, `int32_t` and `uint32_t`. For other types,
+Kera recognizes `float`, `double`, `int32_t` and `uint32_t`. For custom math types,
 declare the scalar kind, row count and column count once, before registering
 any struct that uses them. You do not need to edit the math library.
 
@@ -71,12 +82,13 @@ KERA_MATRIX_STORAGE(glm::mat4, COLUMN_MAJOR, sizeof(glm::vec4));
 The scalar kinds are `FLOAT32`, `FLOAT64`, `INT32` and `UINT32`.
 For a column-major matrix, the stride is the number of bytes from one
 column to the next. For `ROW_MAJOR`, use the distance between rows.
-Kera checks stride and order when Slang reports them.
+Uniform validation checks matrix stride and storage order when Slang reports
+them. These declarations describe the existing storage; they do not transpose
+or repack the matrix.
 
-Vertex input still infers vectors from short C arrays such as `float[3]`.
-The logical type traits also treat `float[3][4]` as a 3-by-4 matrix.
-For uniforms, wrap raw matrix storage in a named type and map it as above;
-otherwise Kera treats it as a two-dimensional array.
+A raw `float[4][4]` works as a vertex matrix. For a uniform matrix, use a
+mapped type such as `glm::mat4`; a raw two-dimensional array describes an
+array of arrays to the uniform validator.
 
 ## Uniform storage
 
@@ -129,4 +141,4 @@ static_assert(CameraLayout::members[1].offset == offsetof(game::Camera, exposure
 ```
 
 `members` follows registration order. Each array or nested struct is one
-entry. Rebuild code that uses the updated `StructMember` layout.
+entry.

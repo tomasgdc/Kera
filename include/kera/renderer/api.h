@@ -49,7 +49,8 @@ namespace kera
     {
         FLOAT2,
         FLOAT3,
-        FLOAT4
+        FLOAT4,
+        FLOAT4X4
     };
 
     enum class EVertexInputRate
@@ -256,16 +257,125 @@ namespace kera
     #member, bindingIndex, static_cast<uint32_t>(offsetof(VertexType, member)), \
         static_cast<KeraVertexFormat>(vertexFormat)
 
+    /// @brief Describes how vertex and instance buffers supply shader inputs.
+    /// Bindings describe buffer strides and input rates. Fields map shader names
+    /// to byte offsets within those bindings. The layout borrows all name strings.
     struct VertexInputLayout
     {
+        /// Construction errors are separate from shader reflection validation.
+        enum class ELayoutError
+        {
+            NONE,
+            BINDING_CAPACITY,  ///< The requested binding would exceed kMaxBindings.
+            FIELD_CAPACITY,    ///< The requested fields would exceed kMaxFields.
+            UNKNOWN_FIELD,     ///< No field has the requested name.
+            DUPLICATE_FIELD,   ///< The same field was requested more than once.
+            AMBIGUOUS_FIELD    ///< Multiple fields share the requested name.
+        };
+        using Error = ELayoutError;
+
+        static constexpr size_t kMaxBindings = 16;
         static constexpr size_t kMaxFields = 32;
-        KeraVertexInputBindingDesc bindings[16]{};
+        KeraVertexInputBindingDesc bindings[kMaxBindings]{};
         size_t binding_count = 0;
         KeraVertexInputFieldDesc fields[kMaxFields]{};
         size_t field_count = 0;
 
+        Error error = Error::NONE;
+
+        /// @return True if construction and field selection succeeded.
+        constexpr bool ok() const noexcept
+        {
+            return error == Error::NONE;
+        }
+
+        /// @brief Select fields by their registered shader names, in the order given.
+        /// @return A copy retaining all bindings, strides and original byte offsets.
+        /// Names must be unique across the layout, even for qualified parameters.
+        /// Check ok() before use and inspect error if selection failed.
+        /// @code
+        /// auto shadow = kera::vertexLayout<GltfVertex>().only("position", "uv");
+        /// @endcode
+        template <typename... Names>
+        constexpr VertexInputLayout only(const char* first, Names... rest) const noexcept
+        {
+            if (!ok())
+            {
+                return *this;
+            }
+
+            VertexInputLayout result = *this;
+            result.field_count = 0;
+            bool selected[kMaxFields]{};
+            const KeraStringView names[] = {stringView(first), stringView(rest)...};
+            for (auto name : names)
+            {
+                size_t match = field_count;
+                for (size_t i = 0; i < field_count; ++i)
+                {
+                    const auto field = fields[i].field_name;
+                    if (!name.data || field.size != name.size)
+                    {
+                        continue;
+                    }
+
+                    size_t index = 0;
+                    while (index < name.size && field.data[index] == name.data[index])
+                    {
+                        ++index;
+                    }
+
+                    if (index == name.size)
+                    {
+                        if (match != field_count)
+                        {
+                            return {.error = Error::AMBIGUOUS_FIELD};
+                        }
+                        match = i;
+                    }
+                }
+
+                if (match == field_count)
+                {
+                    return {.error = Error::UNKNOWN_FIELD};
+                }
+
+                if (selected[match])
+                {
+                    return {.error = Error::DUPLICATE_FIELD};
+                }
+
+                selected[match] = true;
+                result.fields[result.field_count++] = fields[match];
+            }
+            return result;
+        }
+
+        /// @return A diagnostic with static lifetime, or an empty report on success.
+        KeraRendererValidationReport validationReport() const noexcept
+        {
+            static constexpr KeraRendererValidationIssue kIssues[] = {
+                {stringView("Vertex binding capacity exceeded."), {}, UINT32_MAX, UINT32_MAX},
+                {stringView("Vertex field capacity exceeded."), {}, UINT32_MAX, UINT32_MAX},
+                {stringView("Unknown vertex field selection."), {}, UINT32_MAX, UINT32_MAX},
+                {stringView("Duplicate vertex field selection."), {}, UINT32_MAX, UINT32_MAX},
+                {stringView("Ambiguous vertex field selection."), {}, UINT32_MAX, UINT32_MAX},
+            };
+            if (ok()) return {};
+            return {&kIssues[static_cast<size_t>(error) - 1], 1};
+        }
+
+        /// @return A C view borrowing this layout's arrays. Invalid layouts carry a zero-stride
+        /// binding so direct C consumers cannot mistake an error for a valid empty layout.
+        /// Keep the layout alive for as long as the view is used.
         KeraVertexInputLayout view() const noexcept
         {
+            if (!ok())
+            {
+                static constexpr KeraVertexInputBindingDesc kInvalid{};
+                return {&kInvalid, 1, nullptr, 0};
+            }
+
             return {
                 bindings,
                 binding_count,
@@ -273,15 +383,64 @@ namespace kera
                 field_count,
             };
         }
+
+    private:
+        friend class VertexInputLayoutBuilder;
+
+        // Check the entire addition before writing anything. Preserve the first error.
+        constexpr bool reserve(size_t binding_total, size_t field_total) noexcept
+        {
+            if (ok() && binding_total > kMaxBindings - binding_count)
+            {
+                error = Error::BINDING_CAPACITY;
+            }
+
+            if (ok() && field_total > kMaxFields - field_count)
+            {
+                error = Error::FIELD_CAPACITY;
+            }
+            return ok();
+        }
     };
 
+    /// A registered stream of float2, float3, float4 or tightly packed float4x4 members.
+    /// Padding between members is allowed because each field uses its actual byte offset.
+    template <typename T>
+    concept VertexStruct = RegisteredStruct<T> && sizeof(T) <= UINT32_MAX && StructTraits<T>::member_count > 0 &&
+                           StructTraits<T>::member_count <= VertexInputLayout::kMaxFields&& []
+    {
+        for (const auto& member : StructTraits<T>::members)
+        {
+            const auto type = member.shader_type;
+            if (type.scalar != EShaderScalarType::FLOAT32 || type.columns < 2 || type.columns > 4 ||
+                member.size < type.columns * sizeof(float) ||
+                (type.rows != 1 && (type.rows != 4 || type.columns != 4 || member.size != 16 * sizeof(float) ||
+                                    (member.uniform_type.stride && member.uniform_type.stride != 4 * sizeof(float)))))
+            {
+                return false;
+            }
+        }
+        return true;
+    }();
+
+    /// @brief Combine registered streams and manual field mappings in one layout.
+    /// vertex() and instance() each take the lowest unused binding slot.
+    /// Pass shader parameter names when two inputs expose the same field name.
+    /// All supplied names must outlive the resulting layout.
+    /// @code
+    /// auto inputs = kera::VertexInputLayoutBuilder{}
+    ///     .vertex<Vertex>("vertex")
+    ///     .instance<InstanceData>("instance")
+    ///     .layout();
+    /// @endcode
     class VertexInputLayoutBuilder
     {
     public:
+        /// Declare a binding with a byte stride. Add its fields separately with field() or fieldIn().
         constexpr VertexInputLayoutBuilder& vertexBinding(
             uint32_t binding, uint32_t stride, KeraVertexInputRate input_rate = KERA_VERTEX_INPUT_RATE_VERTEX) noexcept
         {
-            if (m_layout.binding_count < 16)
+            if (m_layout.reserve(1, 0))
             {
                 m_layout.bindings[m_layout.binding_count++] = {
                     binding,
@@ -292,6 +451,7 @@ namespace kera
             return *this;
         }
 
+        /// Declare a binding with sizeof(VertexT) as its stride, without adding fields.
         template <typename VertexT>
         constexpr VertexInputLayoutBuilder& vertexBinding(
             uint32_t binding, KeraVertexInputRate input_rate = KERA_VERTEX_INPUT_RATE_VERTEX) noexcept
@@ -299,22 +459,18 @@ namespace kera
             return vertexBinding(binding, static_cast<uint32_t>(sizeof(VertexT)), input_rate);
         }
 
+        /// Map an unqualified shader field to a byte offset within a binding.
         constexpr VertexInputLayoutBuilder& field(const char* field_name, uint32_t binding, uint32_t offset,
                                                   KeraVertexFormat format) noexcept
         {
-            if (m_layout.field_count < VertexInputLayout::kMaxFields)
-            {
-                m_layout.fields[m_layout.field_count++] = {
-                    {}, stringView(field_name), binding, offset, format,
-                };
-            }
-            return *this;
+            return fieldIn(nullptr, field_name, binding, offset, format);
         }
 
-        VertexInputLayoutBuilder& fieldIn(const char* parameter_name, const char* field_name, uint32_t binding,
-                                          uint32_t offset, KeraVertexFormat format) noexcept
+        /// Map a field belonging to a specific vertex entry-point parameter.
+        constexpr VertexInputLayoutBuilder& fieldIn(const char* parameter_name, const char* field_name,
+                                                    uint32_t binding, uint32_t offset, KeraVertexFormat format) noexcept
         {
-            if (m_layout.field_count < VertexInputLayout::kMaxFields)
+            if (m_layout.reserve(0, 1))
             {
                 m_layout.fields[m_layout.field_count++] = {
                     stringView(parameter_name), stringView(field_name), binding, offset, format,
@@ -323,45 +479,82 @@ namespace kera
             return *this;
         }
 
+        /// Add all registered fields of T from a buffer that advances once per vertex.
+        template <VertexStruct T>
+        constexpr VertexInputLayoutBuilder& vertex(const char* parameter = nullptr) noexcept
+        {
+            return append<T>(nextBinding(), KERA_VERTEX_INPUT_RATE_VERTEX, parameter);
+        }
+
+        /// Add all registered fields of T from a buffer that advances once per instance.
+        template <VertexStruct T>
+        constexpr VertexInputLayoutBuilder& instance(const char* parameter = nullptr) noexcept
+        {
+            return append<T>(nextBinding(), KERA_VERTEX_INPUT_RATE_INSTANCE, parameter);
+        }
+
+        /// Add a registered stream at an explicit binding and input rate.
+        /// @param binding Buffer slot to use instead of choosing one automatically.
+        /// @param rate Whether the buffer advances per vertex or per instance.
+        /// @param parameter Optional shader entry-point parameter qualifying every field in T.
+        template <VertexStruct T>
+        constexpr VertexInputLayoutBuilder& append(uint32_t binding, KeraVertexInputRate rate,
+                                                   const char* parameter = nullptr) noexcept
+        {
+            constexpr KeraVertexFormat kFormats[] = {KERA_VERTEX_FORMAT_FLOAT2, KERA_VERTEX_FORMAT_FLOAT3,
+                                                     KERA_VERTEX_FORMAT_FLOAT4};
+            if (m_layout.reserve(1, StructTraits<T>::member_count))
+            {
+                vertexBinding<T>(binding, rate);
+                for (const auto& member : StructTraits<T>::members)
+                {
+                    // Preserve the host shape until reflection checks the number of locations.
+                    const auto format = member.shader_type.rows == 4 ? KERA_VERTEX_FORMAT_FLOAT4X4
+                                                                     : kFormats[member.shader_type.columns - 2];
+                    fieldIn(parameter, member.name, binding, static_cast<uint32_t>(member.offset), format);
+                }
+            }
+            return *this;
+        }
+
+        /// @return A snapshot of the layout. Check its ok() result for capacity errors.
         constexpr VertexInputLayout layout() const noexcept
         {
             return m_layout;
         }
 
     private:
+        constexpr uint32_t nextBinding() const noexcept
+        {
+            // The extra slot stops the scan even when full; reserve() reports overflow.
+            bool occupied[VertexInputLayout::kMaxBindings + 1]{};
+            for (size_t i = 0; i < m_layout.binding_count; ++i)
+            {
+                const auto binding = m_layout.bindings[i].binding;
+                if (binding < VertexInputLayout::kMaxBindings)
+                {
+                    occupied[binding] = true;
+                }
+            }
+
+            uint32_t slot = 0;
+            while (occupied[slot])
+            {
+                ++slot;
+            }
+            return slot;
+        }
+
         VertexInputLayout m_layout{};
     };
 
-    template <typename T>
-    concept VertexStruct = RegisteredStruct<T> && sizeof(T) <= UINT32_MAX && StructTraits<T>::member_count > 0 &&
-                           StructTraits<T>::member_count <= VertexInputLayout::kMaxFields&& []
-    {
-        for (const auto& member : StructTraits<T>::members)
-        {
-            const auto type = member.shader_type;
-            if (type.scalar != EShaderScalarType::FLOAT32 || type.rows != 1 || type.columns < 2 || type.columns > 4 ||
-                member.size < type.columns * sizeof(float))
-            {
-                return false;
-            }
-        }
-        return true;
-    }();
-
+    /// @brief Generate a single binding from T using sizeof(T) and its registered member offsets.
+    /// Use VertexInputLayout::only() when a shader reads just a subset of the fields.
     template <VertexStruct T>
     constexpr VertexInputLayout vertexLayout(uint32_t binding = 0,
                                              KeraVertexInputRate input_rate = KERA_VERTEX_INPUT_RATE_VERTEX) noexcept
     {
-        constexpr KeraVertexFormat kFormats[] = {KERA_VERTEX_FORMAT_FLOAT2, KERA_VERTEX_FORMAT_FLOAT3,
-                                                 KERA_VERTEX_FORMAT_FLOAT4};
-        VertexInputLayoutBuilder builder;
-        builder.vertexBinding<T>(binding, input_rate);
-        for (const auto& member : StructTraits<T>::members)
-        {
-            builder.field(member.name, binding, static_cast<uint32_t>(member.offset),
-                          kFormats[member.shader_type.columns - 2]);
-        }
-        return builder.layout();
+        return VertexInputLayoutBuilder{}.append<T>(binding, input_rate).layout();
     }
 
     struct GraphicsPipelineCreateDesc
@@ -699,6 +892,11 @@ namespace kera
             {
                 return {};
             }
+            if (!desc.vertex_input.ok())
+            {
+                keraLog(KERA_LOG_LEVEL_ERROR, desc.vertex_input.validationReport().issues[0].message);
+                return {};
+            }
             const KeraGraphicsPipelineCreateDesc abi_desc{
                 desc.shader_program,
                 desc.vertex_input.view(),
@@ -827,6 +1025,10 @@ namespace kera
         KeraRendererValidationReport validateVertexInputLayout(KeraShaderProgramHandle shader_program,
                                                                const VertexInputLayout& vertex_input) const noexcept
         {
+            if (!vertex_input.ok())
+            {
+                return vertex_input.validationReport();
+            }
             return isValid() ? m_api->validate_vertex_input_layout(m_renderer, shader_program, vertex_input.view())
                              : KeraRendererValidationReport{};
         }

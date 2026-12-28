@@ -1,12 +1,12 @@
 Checks: >
   -*,
   readability-identifier-naming,
-  modernize-use-enum-class,
+  cppcoreguidelines-use-enum-class,
   bugprone-switch-missing-default-case
 
 WarningsAsErrors: >
   readability-identifier-naming,
-  modernize-use-enum-class,
+  cppcoreguidelines-use-enum-class,
   bugprone-switch-missing-default-case
 
 HeaderFilterRegex: '^(include|src|samples)/.*\.(h|hpp)$'
@@ -90,7 +90,7 @@ CheckOptions:
   - key: readability-identifier-naming.TypeTemplateParameterCase
     value: CamelCase
 
-  - key: readability-identifier-naming.NonTypeTemplateParameterCase
+  - key: readability-identifier-naming.ValueTemplateParameterCase
     value: CamelCase
 
   - key: readability-identifier-naming.TemplateTemplateParameterCase
@@ -103,4 +103,4 @@ CheckOptions:
     value: CamelCase
 
   - key: readability-identifier-naming.NamespaceCase
-    value: camelCase
+    value: camelBack

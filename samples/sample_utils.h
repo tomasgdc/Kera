@@ -13,6 +13,17 @@
 
 namespace kera
 {
+    struct InstancedVertex
+    {
+        glm::vec3 position;
+        glm::vec3 color;
+    };
+
+    struct TriangleInstance
+    {
+        glm::mat4 model_matrix;
+    };
+
     struct FullscreenTriangleVertex
     {
         glm::vec2 position;
@@ -60,6 +71,14 @@ KERA_SHADER_TYPE(glm::vec2, FLOAT32, 1, 2);
 KERA_SHADER_TYPE(glm::vec4, FLOAT32, 1, 4);
 KERA_SHADER_TYPE(glm::mat4, FLOAT32, 4, 4);
 KERA_MATRIX_STORAGE(glm::mat4, COLUMN_MAJOR, sizeof(glm::vec4));
+KERA_SHADER_TYPE(glm::vec3, FLOAT32, 1, 3);
+KERA_STRUCT(kera::InstancedVertex,
+    KERA_MEMBER(position),
+    KERA_MEMBER(color)
+);
+KERA_STRUCT(kera::TriangleInstance,
+    KERA_MEMBER(model_matrix)
+);
 KERA_STRUCT(kera::FullscreenTriangleVertex,
     KERA_MEMBER(position),
     KERA_MEMBER(uv)

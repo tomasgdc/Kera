@@ -3,15 +3,19 @@ Copyright 2026 Tomas Mikalauskas
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Kera Renderer ABI Policy
+[Kera](../README.md) / [Renderer API](RENDERER_API.md) · [Rendering features](RENDERING_FEATURES.md) · Renderer ABI · [Struct registration](STRUCT_REGISTRATION.md) · [Testing and validation](VALIDATION.md)
 
-Kera's installed renderer ABI is the public boundary for users and samples.
+# Renderer ABI policy
+
+Writing a C++ application? Start with the [renderer guide](RENDERER_API.md).
+Use this page when calling the C function table directly or changing the
+interface between the application and the shared library.
 
 - `kera/kera.h` and `kera/renderer/api.h` are public entry headers.
 - `kera/renderer/abi.h` contains the concrete C ABI types and `KeraRendererApiV1`.
 - Internal C++ headers may use STL, but they are not installed and are not public API.
 
-## ABI Version
+## ABI version
 
 The current renderer ABI is:
 
@@ -19,29 +23,33 @@ The current renderer ABI is:
 #define KERA_RENDERER_ABI_VERSION 1u
 ```
 
-Check `KeraRendererApiV1::abi_version` before using the function table.
+Call `keraGetRendererApiV1()` and check that the returned pointer is not null
+and that `api->abi_version` matches `KERA_RENDERER_ABI_VERSION`. Before calling
+an optional function, use `KERA_RENDERER_API_HAS_MEMBER(api, member)`. It checks
+both the table size and the function pointer.
 
-## ABI Shape
+## ABI types
 
-The installed ABI uses:
+| Type | Purpose |
+| --- | --- |
+| `KeraRenderer` | Opaque renderer instance |
+| `KeraRendererApiV1` | Function table for creating the renderer, managing resources and submitting frames |
+| `KeraHandle` and typed handles | References to renderer resources |
+| `KeraStringView` and `KeraByteView` | Borrowed strings and byte ranges |
+| Plain data structures | Resource descriptions, render passes, statistics and validation reports |
 
-- `KeraStringView` and `KeraByteView` borrowed views.
-- `KeraHandle` plus typed renderer handles for resources.
-- POD descriptors for buffers, textures, samplers, render targets, shader programs, vertex input
-  layouts, render passes, stats, validation reports, and glTF-loaded models.
-- Opaque `KeraRenderer`.
-- `KeraRendererApiV1` for create/destroy, resources, descriptors, frame lifecycle, UI forwarding,
-  resize, stats, logging, validation, and glTF loading.
-
-The ABI does not expose STL types, C++ ownership types, or virtual interfaces.
+## Vertex layout validation
 
 `KeraVertexInputLayout` describes how C++ stores vertex data. `KeraVertexInputBindingDesc`
 specifies buffer slots and strides. `KeraVertexInputFieldDesc` maps each shader field to a
 slot, byte offset and format. Set `parameter_name` only when multiple vertex parameters
-use the same field name. Kera gets shader entry points and descriptor set layouts from
-the reflection data that `create_graphics_shader_program` produces.
+use the same field name. Use `KERA_VERTEX_FORMAT_FLOAT4` for one vector and
+`KERA_VERTEX_FORMAT_FLOAT4X4` for a packed matrix (four locations, 64 bytes).
+The program descriptor specifies the entry points. Kera compiles those stages
+and stores their reflection data. Pipeline creation uses that data to resolve
+vertex locations and derive descriptor set layouts.
 
-Call `validate_vertex_input_layout` before creating a pipeline to get a
+For diagnostics before pipeline creation, call `validate_vertex_input_layout` to get a
 `KeraRendererValidationReport`. The `create_graphics_pipeline` callback runs the same
 checks and rejects invalid layouts.
 
@@ -51,9 +59,15 @@ Use `validate_uniform_layout` to check a uniform block against a shader program.
 Use `validate_descriptor_uniform_layout` to check it against a descriptor set
 before writing to that set.
 
-Keep the member descriptors and their names alive until the callback returns.
+The program callback searches all sets by binding name. The descriptor
+callback limits the search to the specified set. A layout with no members
+requests a size-only check. Supply member metadata for field-level checks.
 
-## Lifetime Rules
+Keep the member descriptors and their names alive until the callback returns.
+Raw C descriptor writes do not carry C++ type information. Call the validation
+callback explicitly if you need a layout check before writing.
+
+## Lifetime rules
 
 - Borrowed views must stay alive for the duration of the call.
 - Handles are opaque; consumers should pass them back unchanged.
@@ -62,19 +76,19 @@ Keep the member descriptors and their names alive until the callback returns.
 - The renderer owns validation reports. Copy any messages you need before the next
   validation call or before destroying the renderer.
 
-## Shared-Build Policy
+## Shared library policy
 
-Shared builds are allowed through the STL-free public ABI. Do not expose `std::string`,
-`std::vector`, `std::span`, `std::function`, smart pointers, `std::optional`, STL containers, or
-public virtual renderer interfaces from installed headers.
+Keep STL types, smart pointers and virtual renderer interfaces out of installed
+headers. Pass data across the shared library boundary using the [ABI types](#abi-types).
 
 ## Validation
 
-The boundary is checked by:
+Run the [quick tests](VALIDATION.md#default-validation). These three tests check the public interface:
 
 - `kera_unit_repo_policy_abi_tests`
 - `kera_unit_renderer_public_api_tests`
 - `kera_unit_repo_policy_sample_api_tests`
 
-These tests scan installed headers for forbidden STL patterns and verify samples use the public
-renderer API instead of private/internal Kera renderer headers.
+The policy tests scan the public headers for forbidden STL patterns and check
+that samples include only public Kera headers. The public API tests exercise
+the C++ wrapper and its calls through the function table.

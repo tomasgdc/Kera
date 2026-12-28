@@ -247,7 +247,11 @@ namespace kera
                     return false;
                 }
 
-                if (field->format != input.format)
+                // Reflection describes one location plus a count. Lower the host matrix
+                // here so only individual vector attributes reach the graphics backend.
+                const bool matrix = field->format == EVertexFormat::FLOAT4X4;
+                const auto attribute_format = matrix ? EVertexFormat::FLOAT4 : field->format;
+                if (attribute_format != input.format)
                 {
                     report.addIssue(prefix + "Vertex field '" + reflectedFieldLabel(input) +
                                     "' has the wrong format for the reflected shader input.");
@@ -262,11 +266,27 @@ namespace kera
                     return false;
                 }
 
-                const std::optional<uint32_t> format_size = vertexFormatSize(field->format);
+                const std::optional<uint32_t> format_size = vertexFormatSize(attribute_format);
                 if (!format_size)
                 {
                     report.addIssue(prefix + "Vertex field '" + reflectedFieldLabel(input) +
                                     "' uses an unsupported vertex format.");
+                    return false;
+                }
+
+                if (input.location_count != (matrix ? 4u : 1u))
+                {
+                    report.addIssue(prefix + "Vertex field '" + reflectedFieldLabel(input) +
+                                    "' has the wrong location count for the reflected shader input.");
+                    return false;
+                }
+
+                // Check the full expansion without overflowing offset + count * format_size.
+                if (field->offset > binding->stride ||
+                    input.location_count > (binding->stride - field->offset) / *format_size)
+                {
+                    report.addIssue(prefix + "Vertex field '" + reflectedFieldLabel(input) +
+                                    "' exceeds its binding stride.");
                     return false;
                 }
 
@@ -276,7 +296,7 @@ namespace kera
                         .location = input.location + index,
                         .binding = binding->binding,
                         .offset = field->offset + *format_size * index,
-                        .format = field->format,
+                        .format = attribute_format,
                     });
                 }
             }
@@ -338,14 +358,15 @@ namespace kera
         return m_report.errorMessage();
     }
 
-    VertexInputLayoutBuilder& VertexInputLayoutBuilder::debugName(std::string name)
+    ReflectedVertexInputLayoutBuilder& ReflectedVertexInputLayoutBuilder::debugName(std::string name)
     {
         m_debug_name = std::move(name);
         return *this;
     }
 
-    VertexInputLayoutBuilder& VertexInputLayoutBuilder::vertexBinding(uint32_t binding, uint32_t stride,
-                                                                      EVertexInputRate input_rate)
+    ReflectedVertexInputLayoutBuilder& ReflectedVertexInputLayoutBuilder::vertexBinding(uint32_t binding,
+                                                                                        uint32_t stride,
+                                                                                        EVertexInputRate input_rate)
     {
         m_vertex_bindings.push_back({
             .binding = binding,
@@ -355,14 +376,17 @@ namespace kera
         return *this;
     }
 
-    VertexInputLayoutBuilder& VertexInputLayoutBuilder::field(std::string field_name, uint32_t binding, uint32_t offset,
-                                                              EVertexFormat format)
+    ReflectedVertexInputLayoutBuilder& ReflectedVertexInputLayoutBuilder::field(std::string field_name,
+                                                                                uint32_t binding, uint32_t offset,
+                                                                                EVertexFormat format)
     {
         return fieldIn({}, std::move(field_name), binding, offset, format);
     }
 
-    VertexInputLayoutBuilder& VertexInputLayoutBuilder::fieldIn(std::string parameter_name, std::string field_name,
-                                                                uint32_t binding, uint32_t offset, EVertexFormat format)
+    ReflectedVertexInputLayoutBuilder& ReflectedVertexInputLayoutBuilder::fieldIn(std::string parameter_name,
+                                                                                  std::string field_name,
+                                                                                  uint32_t binding, uint32_t offset,
+                                                                                  EVertexFormat format)
     {
         m_vertex_fields.push_back({
             .parameter_name = std::move(parameter_name),
@@ -374,7 +398,7 @@ namespace kera
         return *this;
     }
 
-    VertexInputLayoutBuildResult VertexInputLayoutBuilder::build(const SlangReflectionMetadata& reflection) &&
+    VertexInputLayoutBuildResult ReflectedVertexInputLayoutBuilder::build(const SlangReflectionMetadata& reflection) &&
     {
         RendererValidationReport report;
         VertexInputLayoutView view{

@@ -57,17 +57,6 @@ namespace kera
     namespace
     {
 
-        struct Vertex
-        {
-            glm::vec3 position;
-            glm::vec3 color;
-        };
-
-        struct InstanceData
-        {
-            glm::mat4 model_matrix;
-        };
-
         namespace manyLightsShader
         {
             constexpr const char* kPath = "shaders/instanced_triangle_many_lights.slang";
@@ -153,7 +142,7 @@ namespace kera
 
     bool InstancedTriangleManyLightsSample::createGeometry()
     {
-        const std::vector<Vertex> vertices = {
+        const std::vector<InstancedVertex> vertices = {
             {{-0.32f, -0.32f, 0.0f}, {1.0f, 0.1f, 0.0f}},
             {{0.32f, -0.32f, 0.0f}, {0.0f, 1.0f, 0.35f}},
             {{0.0f, 0.32f, 0.0f}, {0.15f, 0.3f, 1.0f}},
@@ -167,7 +156,7 @@ namespace kera
         m_instance_count = 120;
 
         m_instance_buffer = m_renderer.createBuffer({
-            .size = m_instance_count * sizeof(InstanceData),
+            .size = m_instance_count * sizeof(TriangleInstance),
             .usage = EBufferUsageKind::VERTEX,
             .memory_access = EMemoryAccess::CPU_WRITE,
         });
@@ -260,14 +249,10 @@ namespace kera
 
     bool InstancedTriangleManyLightsSample::createPipelinesAndDescriptors()
     {
-        const VertexInputLayout geometry_vertex_input =
-            VertexInputLayoutBuilder{}
-                .vertexBinding<Vertex>(0)
-                .vertexBinding<InstanceData>(1, static_cast<KeraVertexInputRate>(EVertexInputRate::INSTANCE))
-                .field(KERA_VERTEX_FIELD(Vertex, position, 0, EVertexFormat::FLOAT3))
-                .field(KERA_VERTEX_FIELD(Vertex, color, 0, EVertexFormat::FLOAT3))
-                .field(KERA_VERTEX_FIELD(InstanceData, model_matrix, 1, EVertexFormat::FLOAT4))
-                .layout();
+        const VertexInputLayout geometry_vertex_input = VertexInputLayoutBuilder{}
+                                                            .vertex<InstancedVertex>("vertex")
+                                                            .instance<TriangleInstance>("instance")
+                                                            .layout();
 
         m_geometry_pipeline = m_renderer.createGraphicsPipeline({
             .shader_program = m_geometry_shader_program,
@@ -355,7 +340,7 @@ namespace kera
             return;
         }
 
-        InstanceData* data = static_cast<InstanceData*>(mapped_data);
+        TriangleInstance* data = static_cast<TriangleInstance*>(mapped_data);
         for (uint32_t i = 0; i < m_instance_count; ++i)
         {
             const float x = (static_cast<float>(i % 15) - 7.0f) * 0.62f;

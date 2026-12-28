@@ -127,7 +127,8 @@ extern "C"
     {
         KERA_VERTEX_FORMAT_FLOAT2 = 0,
         KERA_VERTEX_FORMAT_FLOAT3 = 1,
-        KERA_VERTEX_FORMAT_FLOAT4 = 2
+        KERA_VERTEX_FORMAT_FLOAT4 = 2,   ///< One four-component attribute.
+        KERA_VERTEX_FORMAT_FLOAT4X4 = 3  ///< Four consecutive FLOAT4 attributes.
     } KeraVertexFormat;
 
     typedef enum EKeraVertexInputRate
