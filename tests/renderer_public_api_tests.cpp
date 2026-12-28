@@ -607,3 +607,43 @@ TEST(KeraRendererPublicApi, FrameUniformUsesAlignedSlotAndCachesOnlyLayoutChecks
     EXPECT_FALSE(renderer.updateDescriptors(set).uniformSlot<float>("camera", camera.handle, 3).ok());
     EXPECT_EQ(state.writes, 6);
 }
+
+TEST(KeraRendererPublicApi, LoadsDefaultAndNamedShaderPasses)
+{
+    int calls = 0;
+    KeraRendererApiV1 api{};
+    api.destroy = +[](KeraRenderer*) {};
+    api.create_graphics_shader_program = +[](KeraRenderer* renderer, const KeraGraphicsShaderProgramDesc* desc)
+    {
+        const int pass = (*reinterpret_cast<int*>(renderer))++;
+        EXPECT_EQ(desc->source, KERA_SHADER_SOURCE_SLANG_FILE);
+        EXPECT_EQ(std::string(desc->path.data, desc->path.size), "triangle.slang");
+        EXPECT_EQ(std::string(desc->vertex_entry_point.data, desc->vertex_entry_point.size),
+                  pass == 1 ? "sceneVertex" : "vertexMain");
+        EXPECT_EQ(std::string(desc->fragment_entry_point.data, desc->fragment_entry_point.size),
+                  pass == 1 ? "sceneFragment" : "fragmentMain");
+        if (pass == 1)
+        {
+            EXPECT_EQ(std::string(desc->debug_name.data, desc->debug_name.size), "Scene");
+        }
+        else
+        {
+            EXPECT_EQ(desc->debug_name.size, 0u);
+        }
+        return KeraShaderProgramHandle{1, 1};
+    };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&calls), &api);
+    EXPECT_FALSE(renderer.addShaderSearchDirectory("shaders"));
+    api.struct_size = sizeof(api);
+    api.add_shader_search_directory = +[](KeraRenderer*, KeraStringView directory)
+    {
+        EXPECT_EQ(std::string(directory.data, directory.size), "shaders");
+        return 1;
+    };
+    EXPECT_TRUE(renderer.addShaderSearchDirectory("shaders"));
+    EXPECT_TRUE(renderer.loadShader("triangle.slang").isValid());
+    const auto source = renderer.shaderFile("triangle.slang");
+    EXPECT_TRUE(source.graphics("sceneVertex", "sceneFragment", "Scene").isValid());
+    EXPECT_TRUE(source.graphics().isValid());
+    EXPECT_EQ(calls, 3);
+}
