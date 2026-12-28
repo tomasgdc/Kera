@@ -78,7 +78,6 @@ KERA_STRUCT(SponzaShadowUniforms,
     KERA_MEMBER_AS(alpha_mode_cutoff_base_alpha, "alphaModeCutoffBaseAlpha")
 );
 
-KERA_SHADER_TYPE(glm::vec3, FLOAT32, 1, 3);
 KERA_STRUCT(SceneVertex,
     KERA_MEMBER(position),
     KERA_MEMBER(color)
@@ -425,11 +424,7 @@ namespace kera
 
     bool MultiPassRenderingSample::createPipelines()
     {
-        const VertexInputLayout shadow_vertex_input =
-            VertexInputLayoutBuilder{}
-                .vertexBinding<SceneVertex>(0)
-                .field(KERA_VERTEX_FIELD(SceneVertex, position, 0, EVertexFormat::FLOAT3))
-                .layout();
+        const VertexInputLayout shadow_vertex_input = vertexLayout<SceneVertex>().only("position");
 
         KeraAttachmentError error{};
         m_shadow_pipeline = m_renderer.createAttachmentGraphicsPipeline(
@@ -543,12 +538,7 @@ namespace kera
             return false;
         }
 
-        const VertexInputLayout shadow_vertex_input =
-            VertexInputLayoutBuilder{}
-                .vertexBinding<GltfVertex>(0)
-                .field(KERA_VERTEX_FIELD(GltfVertex, position, 0, EVertexFormat::FLOAT3))
-                .field(KERA_VERTEX_FIELD(GltfVertex, uv, 0, EVertexFormat::FLOAT2))
-                .layout();
+        const VertexInputLayout shadow_vertex_input = vertexLayout<GltfVertex>().only("position", "uv");
 
         KeraAttachmentError error{};
         const auto create_shadow_pipeline = [&](ECullModeKind cull_mode, const char* debug_name)

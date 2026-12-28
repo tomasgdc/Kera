@@ -17,17 +17,6 @@ namespace kera
 {
     namespace
     {
-        struct Vertex
-        {
-            glm::vec3 position;
-            glm::vec3 color;
-        };
-
-        struct BasicInstanceData
-        {
-            glm::mat4 model_matrix;
-        };
-
         namespace instancedTriangleShader
         {
             constexpr const char* kPath = "shaders/instanced_triangle.slang";
@@ -84,7 +73,7 @@ namespace kera
 
     bool InstancedTriangleSample::createGeometry()
     {
-        std::vector<Vertex> vertices = {
+        std::vector<InstancedVertex> vertices = {
             {{-0.35f, -0.35f, 0.0f}, {1.0f, 0.0f, 0.0f}},
             {{0.35f, -0.35f, 0.0f}, {0.0f, 1.0f, 0.0f}},
             {{0.0f, 0.35f, 0.0f}, {0.0f, 0.0f, 1.0f}},
@@ -97,7 +86,7 @@ namespace kera
         if (!m_index_buffer.isValid()) return false;
 
         m_instance_count = 50;
-        std::vector<BasicInstanceData> instance_data(m_instance_count);
+        std::vector<TriangleInstance> instance_data(m_instance_count);
         for (uint32_t i = 0; i < m_instance_count; ++i)
         {
             const float x = (static_cast<float>(i % 10) - 4.5f) * 0.9f;
@@ -115,14 +104,10 @@ namespace kera
 
     bool InstancedTriangleSample::createPipeline()
     {
-        const VertexInputLayout vertex_input =
-            VertexInputLayoutBuilder{}
-                .vertexBinding<Vertex>(0)
-                .vertexBinding<BasicInstanceData>(1, static_cast<KeraVertexInputRate>(EVertexInputRate::INSTANCE))
-                .field(KERA_VERTEX_FIELD(Vertex, position, 0, EVertexFormat::FLOAT3))
-                .field(KERA_VERTEX_FIELD(Vertex, color, 0, EVertexFormat::FLOAT3))
-                .field(KERA_VERTEX_FIELD(BasicInstanceData, model_matrix, 1, EVertexFormat::FLOAT4))
-                .layout();
+        const VertexInputLayout vertex_input = VertexInputLayoutBuilder{}
+                                                   .vertex<InstancedVertex>("vertex")
+                                                   .instance<TriangleInstance>("instance")
+                                                   .layout();
 
         m_pipeline = m_renderer.createGraphicsPipeline({
             .shader_program = m_shader_program,
@@ -173,7 +158,7 @@ namespace kera
         void* mapped_data = nullptr;
         if (m_renderer.mapBuffer(m_instance_buffer, &mapped_data))
         {
-            BasicInstanceData* data = static_cast<BasicInstanceData*>(mapped_data);
+            TriangleInstance* data = static_cast<TriangleInstance*>(mapped_data);
 
             for (uint32_t i = 0; i < m_instance_count; ++i)
             {
