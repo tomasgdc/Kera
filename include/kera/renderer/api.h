@@ -263,7 +263,7 @@ namespace kera
     struct VertexInputLayout
     {
         /// Construction errors are separate from shader reflection validation.
-        enum class Error
+        enum class ELayoutError
         {
             NONE,
             BINDING_CAPACITY,  ///< The requested binding would exceed kMaxBindings.
@@ -272,6 +272,8 @@ namespace kera
             DUPLICATE_FIELD,   ///< The same field was requested more than once.
             AMBIGUOUS_FIELD    ///< Multiple fields share the requested name.
         };
+        using Error = ELayoutError;
+
         static constexpr size_t kMaxBindings = 16;
         static constexpr size_t kMaxFields = 32;
         KeraVertexInputBindingDesc bindings[kMaxBindings]{};
@@ -352,7 +354,7 @@ namespace kera
         /// @return A diagnostic with static lifetime, or an empty report on success.
         KeraRendererValidationReport validationReport() const noexcept
         {
-            static constexpr KeraRendererValidationIssue issues[] = {
+            static constexpr KeraRendererValidationIssue kIssues[] = {
                 {stringView("Vertex binding capacity exceeded."), {}, UINT32_MAX, UINT32_MAX},
                 {stringView("Vertex field capacity exceeded."), {}, UINT32_MAX, UINT32_MAX},
                 {stringView("Unknown vertex field selection."), {}, UINT32_MAX, UINT32_MAX},
@@ -360,7 +362,7 @@ namespace kera
                 {stringView("Ambiguous vertex field selection."), {}, UINT32_MAX, UINT32_MAX},
             };
             if (ok()) return {};
-            return {&issues[static_cast<size_t>(error) - 1], 1};
+            return {&kIssues[static_cast<size_t>(error) - 1], 1};
         }
 
         /// @return A C view borrowing this layout's arrays. Invalid layouts carry a zero-stride
@@ -370,8 +372,8 @@ namespace kera
         {
             if (!ok())
             {
-                static constexpr KeraVertexInputBindingDesc invalid{};
-                return {&invalid, 1, nullptr, 0};
+                static constexpr KeraVertexInputBindingDesc kInvalid{};
+                return {&kInvalid, 1, nullptr, 0};
             }
 
             return {

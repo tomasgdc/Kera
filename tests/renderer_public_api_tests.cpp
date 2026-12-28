@@ -92,36 +92,36 @@ TEST(KeraRendererPublicApi, GeneratesVertexLayoutFromRegisteredFields)
 
 TEST(KeraRendererPublicApi, ComposesRegisteredVertexAndInstanceStreams)
 {
-    constexpr auto layout = kera::VertexInputLayoutBuilder{}
-                                .vertex<PublicVertex>("vertex")
-                                .vertex<MixedVertex>()
-                                .instance<InstanceTransform>("instance")
-                                .layout();
-    ASSERT_TRUE(layout.ok());
-    ASSERT_EQ(layout.binding_count, 3u);
-    EXPECT_EQ(layout.bindings[1].input_rate, KERA_VERTEX_INPUT_RATE_VERTEX);
-    EXPECT_EQ(layout.bindings[2].input_rate, KERA_VERTEX_INPUT_RATE_INSTANCE);
-    EXPECT_EQ(layout.bindings[2].stride, sizeof(InstanceTransform));
-    ASSERT_EQ(layout.field_count, 5u);
-    EXPECT_STREQ(layout.fields[0].parameter_name.data, "vertex");
-    EXPECT_STREQ(layout.fields[4].parameter_name.data, "instance");
-    EXPECT_STREQ(layout.fields[4].field_name.data, "model_matrix");
-    EXPECT_EQ(layout.fields[4].binding, 2u);
-    EXPECT_EQ(layout.fields[4].format, KERA_VERTEX_FORMAT_FLOAT4X4);
+    constexpr auto kLayout = kera::VertexInputLayoutBuilder{}
+                                 .vertex<PublicVertex>("vertex")
+                                 .vertex<MixedVertex>()
+                                 .instance<InstanceTransform>("instance")
+                                 .layout();
+    ASSERT_TRUE(kLayout.ok());
+    ASSERT_EQ(kLayout.binding_count, 3u);
+    EXPECT_EQ(kLayout.bindings[1].input_rate, KERA_VERTEX_INPUT_RATE_VERTEX);
+    EXPECT_EQ(kLayout.bindings[2].input_rate, KERA_VERTEX_INPUT_RATE_INSTANCE);
+    EXPECT_EQ(kLayout.bindings[2].stride, sizeof(InstanceTransform));
+    ASSERT_EQ(kLayout.field_count, 5u);
+    EXPECT_STREQ(kLayout.fields[0].parameter_name.data, "vertex");
+    EXPECT_STREQ(kLayout.fields[4].parameter_name.data, "instance");
+    EXPECT_STREQ(kLayout.fields[4].field_name.data, "model_matrix");
+    EXPECT_EQ(kLayout.fields[4].binding, 2u);
+    EXPECT_EQ(kLayout.fields[4].format, KERA_VERTEX_FORMAT_FLOAT4X4);
 }
 
 TEST(KeraRendererPublicApi, SelectsFieldsWithoutRepacking)
 {
     using Error = kera::VertexInputLayout::Error;
-    constexpr auto layout = kera::vertexLayout<MixedVertex>(3);
-    constexpr auto subset = layout.only("tint");
-    ASSERT_TRUE(subset.ok());
-    EXPECT_EQ(subset.field_count, 1u);
-    EXPECT_EQ(subset.fields[0].offset, offsetof(MixedVertex, tint));
-    EXPECT_EQ(subset.bindings[0].stride, sizeof(MixedVertex));
-    EXPECT_EQ(layout.only("uv", "tint").fields[0].binding, 3u);
-    EXPECT_EQ(layout.only("missing").error, Error::UNKNOWN_FIELD);
-    EXPECT_EQ(layout.only("uv", "uv").error, Error::DUPLICATE_FIELD);
+    constexpr auto kLayout = kera::vertexLayout<MixedVertex>(3);
+    constexpr auto kSubset = kLayout.only("tint");
+    ASSERT_TRUE(kSubset.ok());
+    EXPECT_EQ(kSubset.field_count, 1u);
+    EXPECT_EQ(kSubset.fields[0].offset, offsetof(MixedVertex, tint));
+    EXPECT_EQ(kSubset.bindings[0].stride, sizeof(MixedVertex));
+    EXPECT_EQ(kLayout.only("uv", "tint").fields[0].binding, 3u);
+    EXPECT_EQ(kLayout.only("missing").error, Error::UNKNOWN_FIELD);
+    EXPECT_EQ(kLayout.only("uv", "uv").error, Error::DUPLICATE_FIELD);
 }
 
 TEST(KeraRendererPublicApi, RejectsOverflowWithoutPublishingPartialLayouts)
