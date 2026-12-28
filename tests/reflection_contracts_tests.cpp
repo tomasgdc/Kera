@@ -515,12 +515,9 @@ TEST(KeraReflectionContracts, ChecksMatrixShapeAndExpandedByteRange)
     auto& inputs = reflection.entry_points.front().inputs;
     inputs.erase(inputs.begin(), inputs.begin() + 2);
     kera::ReflectedVertexBindingDesc bindings[] = {{.binding = 0, .stride = 64}};
-    kera::ReflectedVertexFieldDesc fields[] = {
-        {.field_name = "model_matrix", .format = kera::EVertexFormat::FLOAT4}};
+    kera::ReflectedVertexFieldDesc fields[] = {{.field_name = "model_matrix", .format = kera::EVertexFormat::FLOAT4}};
     const auto validate = [&]()
-    {
-        return kera::buildValidatedVertexInputLayout(reflection, {.bindings = bindings, .fields = fields});
-    };
+    { return kera::buildValidatedVertexInputLayout(reflection, {.bindings = bindings, .fields = fields}); };
 
     // Padding can make a vector's binding large enough for a matrix, but the shape still differs.
     EXPECT_FALSE(validate().ok());

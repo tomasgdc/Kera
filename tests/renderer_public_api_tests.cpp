@@ -145,8 +145,8 @@ TEST(KeraRendererPublicApi, FailedSelectionNeverReachesAnInputlessPipeline)
     int calls = 0;
     KeraRendererApiV1 api{};
     api.destroy = +[](KeraRenderer*) {};
-    api.validate_vertex_input_layout = +[](const KeraRenderer* renderer, KeraShaderProgramHandle,
-                                           KeraVertexInputLayout layout)
+    api.validate_vertex_input_layout =
+        +[](const KeraRenderer* renderer, KeraShaderProgramHandle, KeraVertexInputLayout layout)
     {
         EXPECT_EQ(layout.binding_count, 0u);
         ++*reinterpret_cast<int*>(const_cast<KeraRenderer*>(renderer));
