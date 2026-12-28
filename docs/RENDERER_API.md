@@ -137,12 +137,16 @@ if (mesh.isValid()) renderer.destroyBuffer(mesh);
 if (program.isValid()) renderer.destroyShaderProgram(program);
 ```
 
-## Other vertex layouts
+## Draw an instanced triangle
+
+Keep the triangle's renderer, vertex and index buffers, and frame loop.
+Replace its shader program, pipeline and draw commands with the steps below.
+The [instanced shader](../samples/shaders/instanced_triangle.slang) needs two
+extra inputs: a transform for each instance and a camera shared by all instances.
 
 ### Add an instance buffer
 
-Register a second type at global scope for the
-[instanced triangle shader](../samples/shaders/instanced_triangle.slang):
+Register the transform next to `Vertex` at global scope:
 
 ```cpp
 struct InstanceData
@@ -159,14 +163,171 @@ constexpr auto streams = kera::VertexInputLayoutBuilder{}
 static_assert(streams.ok());
 ```
 
-At setup, pass `streams` as `vertex_input` when creating the instanced pipeline.
-Upload an array of transforms with `renderer.createVertexBuffer(instances)`.
-The layout determines how often the GPU reads a record, not the upload function.
-
 Each builder call takes the lowest free slot. If both inputs have a field with the
 same name, qualify them with the shader parameter names:
 `.vertex<Vertex>("vertex").instance<InstanceData>("instance")`.
 Use string literals or keep the names alive for the lifetime of the layout.
+
+### Uniform layout validation
+
+Check the C++ layout after compiling the shader and before creating the
+pipeline. **Without registration, Kera checks only the total byte size**,
+including padding.
+
+**Register the camera at global scope.** Map the matrix type once in a
+shared header. Skip the GLM mappings if your project already defines them.
+
+```cpp
+#include <glm/glm.hpp>
+#include <kera/kera.h>
+
+KERA_SHADER_TYPE(glm::mat4, FLOAT32, 4, 4);
+KERA_MATRIX_STORAGE(glm::mat4, COLUMN_MAJOR, sizeof(glm::vec4));
+
+struct Camera
+{
+    glm::mat4 projection;
+    glm::mat4 view;
+};
+
+KERA_STRUCT(Camera,
+    KERA_MEMBER(projection),
+    KERA_MEMBER(view)
+);
+```
+
+**At startup, compile the instanced shader and check the camera.**
+
+Pass the shader variable name (`"globalParams"`), not the C++ type name
+(`"Camera"`). In a setup function that returns `bool`:
+
+```cpp
+auto program = renderer.createGraphicsShaderProgram({
+    .path = kera::stringView("samples/shaders/instanced_triangle.slang"),
+});
+if (!program.isValid()) return false;
+
+const auto report = renderer.validateUniformLayout<Camera>(program, "globalParams");
+if (report.issue_count != 0)
+{
+    for (size_t i = 0; i < report.issue_count; ++i)
+    {
+        keraLog(KERA_LOG_LEVEL_ERROR, report.issues[i].message);
+    }
+    renderer.destroyShaderProgram(program);
+    return false;
+}
+```
+
+Kera matches fields by name, then checks offsets, sizes, scalar types and
+dimensions. Changing registration order does not change the memory layout.
+If names differ, use `KERA_MEMBER_AS(view_matrix, "view")`.
+
+See [struct registration](STRUCT_REGISTRATION.md) for vectors, nested
+structs, array strides and matrix storage.
+
+### Descriptor updates
+
+A descriptor set connects shader variables to resources. A ring buffer gives
+each frame in flight its own camera data so the CPU doesn't overwrite data
+the GPU is still reading. Use one descriptor set per slot.
+
+Upload one identity transform. This draws one triangle before you add more instances. The layout, not the upload function, tells
+Kera to advance this buffer once per instance.
+
+```cpp
+const InstanceData instances[] = {
+    {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}},
+};
+auto transforms = renderer.createVertexBuffer(instances);
+```
+
+**At startup**, create the pipeline with `streams` and allocate the camera
+resources. Check every handle with `isValid()` before use.
+
+```cpp
+auto pipeline = renderer.createGraphicsPipeline({
+    .shader_program = program,
+    .vertex_input = streams,
+    .cull_mode = kera::ECullModeKind::NONE,
+});
+
+constexpr uint32_t slotCount = 3;
+auto camera = renderer.createUniformBuffer<Camera>(slotCount);
+KeraDescriptorSetHandle sets[slotCount]{};
+for (auto& set : sets)
+{
+    set = renderer.createDescriptorSet(pipeline);
+}
+```
+
+**Every frame**, replace the commands between `beginRenderPass` and
+`endRenderPass` with the following. Start with an identity camera. Use the
+same frame for upload and binding so the shader reads the slot just written.
+Inside the pass, bind the mesh and the transform buffer (`transforms`).
+Draw one instance per uploaded transform. If the update fails, skip the draw
+but still end the pass and frame.
+
+```cpp
+const Camera uniforms{glm::mat4(1.0f), glm::mat4(1.0f)};
+const auto slot = renderer.getUniformRingBufferSlot(camera.handle, frame);
+if (slot < slotCount && renderer.uploadUniformBuffer(camera, frame, uniforms))
+{
+    auto writer = renderer.updateDescriptors(sets[slot], frame);
+    writer.uniform("globalParams", camera);
+    if (writer.ok())
+    {
+        renderer.bindPipeline(frame, pipeline);
+        renderer.bindVertexBuffer(frame, 0, mesh);
+        renderer.bindVertexBuffer(frame, 1, transforms);
+        renderer.bindIndexBuffer(frame, triangles);
+        renderer.bindDescriptorSet(frame, pipeline, sets[slot]);
+        renderer.drawIndexed(frame, triangles.count, transforms.count);
+    }
+    else
+    {
+        keraLog(KERA_LOG_LEVEL_ERROR, writer.validationReport().issues[0].message);
+    }
+}
+```
+
+For shaders with textures, chain `.sampledImage("sceneTexture", texture)`
+and `.sampler("sceneSampler", sampler)` using the shader's variable names.
+To prepare sets ahead of time, use `.uniformSlot("globalParams", camera, slot)`.
+Frameless writes default to offset zero unless you supply an explicit offset.
+
+**At shutdown**, release the extra resources before [triangle cleanup](#at-shutdown).
+On setup failure, release only the resources created so far.
+
+```cpp
+for (auto set : sets)
+{
+    if (set.isValid()) renderer.destroyDescriptorSet(set);
+}
+if (camera.isValid()) renderer.destroyBuffer(camera);
+if (transforms.isValid()) renderer.destroyBuffer(transforms);
+```
+
+See [Instanced Triangle](../samples/instanced_triangle_sample.cpp) for the full flow.
+
+### Choose a uniform overload
+
+The overload you choose determines whether Kera checks the layout before writing.
+
+| Call | Layout check |
+| --- | --- |
+| `writer.uniform("globalParams", camera)` | Infers `Camera` from `UniformBuffer<Camera>` |
+| `writer.uniform<Camera>("globalParams", handle)` | Uses the explicit `Camera` type |
+| `writer.uniform("globalParams", handle, offset, range)` | Skips layout validation |
+
+On a mismatch, `writer.ok()` returns `false` and `writer.validationReport()`
+lists the issues. The writer skips that write and the rest of the chain.
+Earlier writes remain in effect.
+
+Copy any messages you need before the next validation call on the same renderer
+or before destroying it.
+
+## Vertex layout reference
 
 ### Select fields for a shadow pass
 
@@ -203,136 +364,6 @@ for (size_t i = 0; i < report.issue_count; ++i)
 **Manual layouts:** use `KERA_VERTEX_FORMAT_FLOAT4` for a vector and
 `KERA_VERTEX_FORMAT_FLOAT4X4` for a matrix. A matrix occupies four consecutive
 locations (64 bytes), all of which must fit within the binding stride.
-
-## Uniform layout validation
-
-Check the C++ layout after compiling the shader and before creating the
-pipeline. **Without registration, Kera checks only the total byte size**,
-including padding.
-
-### 1. Register the uniform block
-
-The [Instanced Triangle shader](../samples/shaders/instanced_triangle.slang)
-binds two matrices as `globalParams`.
-In a shared header, map the matrix type once, then register the fields
-at global scope. Skip the GLM mappings if your project already defines them.
-
-```cpp
-#include <glm/glm.hpp>
-#include <kera/kera.h>
-
-KERA_SHADER_TYPE(glm::mat4, FLOAT32, 4, 4);
-KERA_MATRIX_STORAGE(glm::mat4, COLUMN_MAJOR, sizeof(glm::vec4));
-
-struct Camera
-{
-    glm::mat4 projection;
-    glm::mat4 view;
-};
-
-KERA_STRUCT(Camera,
-    KERA_MEMBER(projection),
-    KERA_MEMBER(view)
-);
-```
-
-### 2. Validate by binding name
-
-Pass the shader variable name (`"globalParams"`), not the C++ type name
-(`"Camera"`). In a setup function that returns `bool`:
-
-```cpp
-const auto report = renderer.validateUniformLayout<Camera>(program, "globalParams");
-if (report.issue_count != 0)
-{
-    for (size_t i = 0; i < report.issue_count; ++i)
-    {
-        keraLog(KERA_LOG_LEVEL_ERROR, report.issues[i].message);
-    }
-    return false;
-}
-```
-
-Kera matches fields by name, then checks offsets, sizes, scalar types and
-dimensions. Changing registration order does not change the memory layout.
-If names differ, use `KERA_MEMBER_AS(view_matrix, "view")`.
-
-See [struct registration](STRUCT_REGISTRATION.md) for vectors, nested
-structs, array strides and matrix storage.
-
-### Choose a uniform overload
-
-The overload you choose determines whether Kera checks the layout before writing.
-
-| Call | Layout check |
-| --- | --- |
-| `writer.uniform("globalParams", cameraBuffer)` | Infers `Camera` from `UniformBuffer<Camera>` |
-| `writer.uniform<Camera>("globalParams", handle)` | Uses the explicit `Camera` type |
-| `writer.uniform("globalParams", handle, offset, range)` | Skips layout validation |
-
-On a mismatch, `writer.ok()` returns `false` and `writer.validationReport()`
-lists the issues. The writer skips that write and the rest of the chain.
-Earlier writes remain in effect.
-
-Copy any messages you need before the next validation call on the same renderer
-or before destroying it.
-
-## Descriptor updates
-
-A descriptor set connects shader variables to resources. For the
-[instanced shader](../samples/shaders/instanced_triangle.slang), use the
-program and pipeline built for **that shader**, not the basic triangle.
-
-**At setup**, create a typed camera buffer and one descriptor set per ring
-slot. The example explicitly requests three slots. Check every handle with
-`isValid()` before use.
-
-```cpp
-constexpr uint32_t slotCount = 3;
-auto camera = renderer.createUniformBuffer<Camera>(slotCount);
-KeraDescriptorSetHandle sets[slotCount]{};
-for (auto& set : sets)
-{
-    set = renderer.createDescriptorSet(pipeline);
-}
-```
-
-**During a draw**, upload the current `Camera` value (`uniforms`). Use the
-same frame for upload and binding so the shader reads the slot just written.
-Inside the pass, bind the mesh and the transform buffer (`transforms`).
-Draw one instance per uploaded transform. If the update fails, skip the draw
-but still end the pass and frame.
-
-```cpp
-const auto slot = renderer.getUniformRingBufferSlot(camera.handle, frame);
-if (slot < slotCount && renderer.uploadUniformBuffer(camera, frame, uniforms))
-{
-    auto writer = renderer.updateDescriptors(sets[slot], frame);
-    writer.uniform("globalParams", camera);
-    if (writer.ok())
-    {
-        renderer.bindPipeline(frame, pipeline);
-        renderer.bindVertexBuffer(frame, 0, mesh);
-        renderer.bindVertexBuffer(frame, 1, transforms);
-        renderer.bindIndexBuffer(frame, triangles);
-        renderer.bindDescriptorSet(frame, pipeline, sets[slot]);
-        renderer.drawIndexed(frame, triangles.count, transforms.count);
-    }
-    else
-    {
-        keraLog(KERA_LOG_LEVEL_ERROR, writer.validationReport().issues[0].message);
-    }
-}
-```
-
-For shaders with textures, chain `.sampledImage("sceneTexture", texture)`
-and `.sampler("sceneSampler", sampler)` using the shader's variable names.
-To prepare sets ahead of time, use `.uniformSlot("globalParams", camera, slot)`.
-Frameless writes default to offset zero unless you supply an explicit offset.
-
-**At shutdown**, call `renderer.destroyDescriptorSet(set)` for each valid set
-and `renderer.destroyBuffer(camera)` before releasing the pipeline.
-See [Instanced Triangle](../samples/instanced_triangle_sample.cpp) for the full flow.
 
 ## Public API and ownership
 

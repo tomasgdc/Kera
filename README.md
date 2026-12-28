@@ -26,7 +26,9 @@ cd Kera
 ```
 
 Already cloned? Run `git submodule update --init --recursive` from the repository root.
-Choose **one** of the following. The build script configures and builds Debug.
+Choose your platform below. The first command configures and builds Debug.
+**No GPU or display?** Stop after the build and [run the host tests](docs/VALIDATION.md#default-validation)
+instead. This also works on WSL without Vulkan presentation support.
 
 **Windows (PowerShell)**
 
@@ -43,9 +45,7 @@ bash ./run-linux-sample.sh --sample-index 0
 ```
 
 You should see a triangle with red, green and blue corners. Press **A/D** to
-switch samples or **F1** to toggle statistics. Without a compatible GPU or
-display (including some WSL setups), [run the host tests](docs/VALIDATION.md#default-validation)
-instead of launching the sample.
+switch samples or **F1** to toggle statistics.
 
 ## What to try next
 
