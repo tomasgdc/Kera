@@ -5,7 +5,9 @@ SPDX-License-Identifier: Apache-2.0
 
 # Kera Renderer ABI Policy
 
-Kera's installed renderer ABI is the public boundary for users and samples.
+Writing a C++ application? Start with the [renderer guide](RENDERER_API.md).
+Use this page when calling the C function table directly or changing the
+interface between the application and the shared library.
 
 - `kera/kera.h` and `kera/renderer/api.h` are public entry headers.
 - `kera/renderer/abi.h` contains the concrete C ABI types and `KeraRendererApiV1`.
@@ -38,7 +40,9 @@ The ABI does not expose STL types, C++ ownership types, or virtual interfaces.
 `KeraVertexInputLayout` describes how C++ stores vertex data. `KeraVertexInputBindingDesc`
 specifies buffer slots and strides. `KeraVertexInputFieldDesc` maps each shader field to a
 slot, byte offset and format. Set `parameter_name` only when multiple vertex parameters
-use the same field name. Kera gets shader entry points and descriptor set layouts from
+use the same field name. Use `KERA_VERTEX_FORMAT_FLOAT4` for one vector and
+`KERA_VERTEX_FORMAT_FLOAT4X4` for a packed matrix (four locations, 64 bytes).
+Kera gets shader entry points and descriptor set layouts from
 the reflection data that `create_graphics_shader_program` produces.
 
 Call `validate_vertex_input_layout` before creating a pipeline to get a

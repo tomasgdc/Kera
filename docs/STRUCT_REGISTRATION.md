@@ -5,9 +5,14 @@ SPDX-License-Identifier: Apache-2.0
 
 # Registering C++ structures
 
-Register a C++ struct once so Kera can build a vertex layout or check a
-uniform buffer against a shader. Without registration, Kera checks only
-the total size of a uniform block.
+Registration tells Kera which C++ fields correspond to shader fields.
+It does not upload data or change how your struct is stored.
+
+- **Vertices:** register the fields, then [generate a layout](RENDERER_API.md#automatic-vertex-layouts).
+- **Uniforms:** register for [field-by-field checks](RENDERER_API.md#uniform-layout-validation).
+  Without registration, Kera checks only the total byte size.
+- **Buffer uploads only:** registration is not required. Use standard-layout,
+  trivially copyable values.
 
 ## Register a struct
 
@@ -73,8 +78,7 @@ For a column-major matrix, the stride is the number of bytes from one
 column to the next. For `ROW_MAJOR`, use the distance between rows.
 Kera checks stride and order when Slang reports them.
 
-Vertex input still infers vectors from short C arrays such as `float[3]`.
-The logical type traits also treat `float[3][4]` as a 3-by-4 matrix.
+Vertex layouts accept short float vectors and packed `float[4][4]` matrices.
 For uniforms, wrap raw matrix storage in a named type and map it as above;
 otherwise Kera treats it as a two-dimensional array.
 
@@ -129,4 +133,4 @@ static_assert(CameraLayout::members[1].offset == offsetof(game::Camera, exposure
 ```
 
 `members` follows registration order. Each array or nested struct is one
-entry. Rebuild code that uses the updated `StructMember` layout.
+entry.

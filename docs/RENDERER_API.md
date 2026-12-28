@@ -3,48 +3,28 @@ Copyright 2026 Tomas Mikalauskas
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Kera Renderer Public API
+# Kera renderer guide
 
-Kera's public renderer API is the STL-free surface exposed through `kera/kera.h` and
-`kera/renderer/api.h`. It is designed for DLL/shared-library consumers: opaque handles, POD
-descriptors, borrowed string views, pointer/count arrays, and an explicit `KeraRendererApiV1`
-function table.
+Start with [Basic Triangle](../README.md#run-the-triangle). The application
+owns the SDL window and event loop. The C++ wrapper releases the renderer on destruction.
+You create, bind and release its resources.
 
-The implementation still uses richer C++ types internally, but those headers are not installed and
-are not sample/user API.
+- [Draw a triangle](#draw-a-triangle) from setup through cleanup.
+- [Add instances](#add-an-instance-buffer) or [reuse a mesh for shadows](#select-fields-for-a-shadow-pass).
+- [Validate a camera uniform](#uniform-layout-validation) and [bind it for a frame](#descriptor-updates).
+- [Diagnose a layout error](#diagnose-a-layout-error) if pipeline creation fails.
 
-## Public Boundary
+## Draw a triangle
 
-- Include `kera/renderer/api.h` for renderer usage.
-- Create a renderer through `KeraRendererCreateDesc` or the header-only `kera::Renderer` wrapper.
-- The wrapper is STL-free and owns only `KeraRenderer*` plus `const KeraRendererApiV1*`.
-- All strings are `KeraStringView`; callers own the pointed-to bytes for the duration of the call.
-- Handles are opaque values and are released through the renderer.
-
-## Shader Programs And Pipelines
-
-The common Slang path uses a one-file vertex/fragment shader program:
-
-```cpp
-kera::Renderer renderer = kera::Renderer::create({
-    .backend = kera::GraphicsBackend::Vulkan,
-    .sdlWindow = sdlWindow,
-    .width = width,
-    .height = height,
-});
-
-auto program = renderer.createGraphicsShaderProgram({
-    .path = kera::stringView("samples/shaders/triangle.slang"),
-    .vertexEntryPoint = kera::stringView("vertexMain"),
-    .fragmentEntryPoint = kera::stringView("fragmentMain"),
-    .source = KERA_SHADER_SOURCE_SLANG_FILE,
-});
-```
+The [shader](../samples/shaders/triangle.slang) declares `float3 position`
+and `float3 color`. **C++ supplies the bytes; Slang supplies the shader inputs.**
+Kera matches field names, not the `POSITION` and `COLOR` semantics. This shader
+has no uniforms or textures, so you don't need a descriptor set.
 
 ### Automatic vertex layouts
 
-Register the vertex at global scope, then use `kera::vertexLayout<Vertex>()` as
-the pipeline's `vertex_input`. The default is binding zero with per-vertex input.
+Put the type and registration in a header. Declare `KERA_STRUCT` at global
+scope before using `vertexLayout<Vertex>()`.
 
 ```cpp
 #include <kera/renderer/api.h>
@@ -56,68 +36,51 @@ struct Vertex
 };
 
 KERA_STRUCT(Vertex,
-    KERA_MEMBER(position),
-    KERA_MEMBER(color)
+    KERA_VECTOR_MEMBER(position),
+    KERA_VECTOR_MEMBER(color)
 );
-
-constexpr auto vertexInput = kera::vertexLayout<Vertex>();
-constexpr auto instanceInput = kera::vertexLayout<Vertex>(1, KERA_VERTEX_INPUT_RATE_INSTANCE);
-static_assert(vertexInput.fields[0].format == KERA_VERTEX_FORMAT_FLOAT3);
-static_assert(instanceInput.bindings[0].binding == 1);
 ```
 
-`kera::VertexStruct<T>` requires 1–32 registered fields with float32 vector
-formats of two, three or four components. [Custom vector types](STRUCT_REGISTRATION.md)
-must store those components contiguously at the start of each member.
-Kera uses the actual member offsets and `sizeof(T)` for the stride, including
-padding. Omit padding fields from registration. Use `VertexInputLayoutBuilder`
-for multiple bindings, matrix inputs or parameter-qualified names.
+Kera reads each field's byte offset and uses `sizeof(Vertex)` as the stride
+(the distance between vertices). Omit padding fields. Supported inputs are
+`float2`, `float3`, `float4` and packed `float4x4`. For custom types or different
+shader names, see [struct registration](STRUCT_REGISTRATION.md).
 
-Fields are matched against reflected Slang vertex input struct field names, not shader semantic
-strings. `parameterName` is optional and only needed when two vertex entry parameters expose the
-same field name. `createGraphicsPipeline()` validates the layout against the reflected vertex entry
-point stored on the shader program, including missing fields, unknown fields, duplicate mappings,
-wrong formats, zero strides, duplicate binding slots, and matrix expansion such as `float4x4` to
-four `Float4` locations.
+### Once at startup
 
-Use the preflight API when you want diagnostics before creating a pipeline:
+Use an existing Vulkan-capable SDL window and its drawable size in pixels.
+Run from the repository root or adjust the shader path. The default shader
+entry points are `vertexMain` and `fragmentMain`.
+
+The following blocks share one scope. Check each result before continuing.
+On failure, [release what succeeded](#at-shutdown) and stop setup.
 
 ```cpp
-KeraRendererValidationReport report =
-    renderer.validateVertexInputLayout(program, vertexInput);
+auto renderer = kera::Renderer::create({
+    .backend = KERA_GRAPHICS_BACKEND_VULKAN,
+    .sdl_window = sdlWindow,
+    .width = width,
+    .height = height,
+});
+
+auto program = renderer.createGraphicsShaderProgram({
+    .path = kera::stringView("samples/shaders/triangle.slang"),
+});
+
+auto pipeline = renderer.createGraphicsPipeline({
+    .shader_program = program,
+    .vertex_input = kera::vertexLayout<Vertex>(),
+});
 ```
 
-Descriptor set layouts are derived from reflected descriptor names, kinds, sets, and bindings.
+Check `renderer.isValid()`, `program.isValid()` and `pipeline.isValid()`.
+Pipeline creation validates the layout automatically.
 
-Bind resources by shader variable name. Pass the same `frame` you used for
-the upload so Kera selects the correct offset for a typed uniform buffer.
+### Typed buffers
 
-```cpp
-auto update = renderer.updateDescriptors(descriptorSet, frame)
-    .uniform("globalParams", camera)
-    .sampledImage("sceneTexture", texture)
-    .sampler("sceneSampler", sampler);
-
-if (!update.ok())
-{
-    const auto& issue = update.validationReport().issues[0];
-    keraLog(KERA_LOG_LEVEL_ERROR, issue.message);
-    return; // Skip the draw.
-}
-```
-
-`issue.name` identifies the failed binding. Earlier writes still apply.
-Read the report before the next validation, while the writer and names are alive.
-
-## Typed buffers
-
-Use `createVertexBuffer` and `createIndexBuffer` for geometry with initial data.
-Both accept C arrays, contiguous containers with `data()` and `size()`, or a
-pointer and element count. Pass an optional debug name as the final argument,
-for example `renderer.createVertexBuffer(vertices, kera::stringView("Scene vertices"))`.
-The renderer allocates CPU-writable memory and
-uploads the data before returning. Empty input, allocation failure or upload
-failure returns an invalid buffer. Check `isValid()` before binding.
+Upload the geometry once, not every frame. The index values refer to
+positions in the vertex array. The draw count is the number of **indices**,
+not the number of bytes.
 
 ```cpp
 const Vertex vertices[] = {
@@ -128,40 +91,118 @@ const Vertex vertices[] = {
 const uint16_t indices[] = {0, 1, 2};
 auto mesh = renderer.createVertexBuffer(vertices);
 auto triangles = renderer.createIndexBuffer(indices);
-if (mesh.isValid() && triangles.isValid())
+```
+
+Check `mesh.isValid()` and `triangles.isValid()`. Both helpers upload immediately
+and accept C arrays, contiguous containers or a pointer plus element count.
+Empty input or a failed upload returns an invalid buffer. Typed index buffers
+select the format from `uint16_t` or `uint32_t`.
+
+### Every frame
+
+After processing events, acquire a frame. Skip drawing if it is invalid.
+Binding 0 matches the default slot in `vertexLayout<Vertex>()`.
+
+```cpp
+auto frame = renderer.beginFrame();
+if (frame.isValid())
 {
+    renderer.beginRenderPass(frame, {.clear_color = {0.02f, 0.02f, 0.03f, 1.0f}, .clear_depth = 1.0f});
+    renderer.bindPipeline(frame, pipeline);
     renderer.bindVertexBuffer(frame, 0, mesh);
     renderer.bindIndexBuffer(frame, triangles);
     renderer.drawIndexed(frame, triangles.count);
+    renderer.endRenderPass(frame);
+    if (!renderer.endFrame(frame))
+    {
+        keraLog(KERA_LOG_LEVEL_ERROR, kera::stringView("Could not submit frame."));
+    }
 }
 ```
 
-Indices must be `uint16_t` or `uint32_t`. Binding selects the corresponding
-format. Vertex and uniform elements must be standard-layout, trivially
-copyable values. Creating a buffer does not require structure registration.
+The sample splits this work across the [event loop](../samples/samples.cpp),
+[render pass helper](../samples/render_context.cpp) and
+[triangle draw](../samples/basic_triangle_sample.cpp).
+
+### At shutdown
+
+Release resources once, while the renderer is still alive. Copying a handle
+does not copy its allocation. Keep the SDL window alive until the renderer
+goes out of scope.
 
 ```cpp
-auto camera = renderer.createUniformBuffer<Uniforms>(); // Three ring slots by default
-if (camera.isValid() && renderer.uploadUniformBuffer(camera, frame, uniforms))
+if (pipeline.isValid()) renderer.destroyGraphicsPipeline(pipeline);
+if (triangles.isValid()) renderer.destroyBuffer(triangles);
+if (mesh.isValid()) renderer.destroyBuffer(mesh);
+if (program.isValid()) renderer.destroyShaderProgram(program);
+```
+
+## Other vertex layouts
+
+### Add an instance buffer
+
+Register a second type at global scope for the
+[instanced triangle shader](../samples/shaders/instanced_triangle.slang):
+
+```cpp
+struct InstanceData
 {
-    const bool updated = renderer.updateDescriptors(descriptorSet, frame)
-        .uniform("globalParams", camera).ok();
-    // Check updated before drawing with this descriptor set.
+    float model_matrix[4][4];
+};
+
+KERA_STRUCT(InstanceData, KERA_MEMBER(model_matrix));
+
+constexpr auto streams = kera::VertexInputLayoutBuilder{}
+    .vertex<Vertex>()          // Binding 0: one record per vertex.
+    .instance<InstanceData>()  // Binding 1: one record per instance.
+    .layout();
+static_assert(streams.ok());
+```
+
+At setup, pass `streams` as `vertex_input` when creating the instanced pipeline.
+Upload an array of transforms with `renderer.createVertexBuffer(instances)`.
+The layout determines how often the GPU reads a record, not the upload function.
+
+Each builder call takes the lowest free slot. If both inputs have a field with the
+same name, qualify them with the shader parameter names:
+`.vertex<Vertex>("vertex").instance<InstanceData>("instance")`.
+Use string literals or keep the names alive for the lifetime of the layout.
+
+### Select fields for a shadow pass
+
+Reuse the [registered mesh type](../samples/sample_utils.h) and its original
+buffer. Choose the layout that matches the shadow shader:
+
+```cpp
+#include "samples/sample_utils.h" // Registers kera::GltfVertex in the samples.
+
+constexpr auto meshLayout = kera::vertexLayout<kera::GltfVertex>();
+constexpr auto opaque = meshLayout.only("position");
+constexpr auto alphaTested = meshLayout.only("position", "uv");
+static_assert(opaque.ok() && alphaTested.ok());
+```
+
+`only()` selects registered shader names in the requested order. It keeps the
+original bindings, offsets and stride, so you do not need to repack the mesh.
+
+### Diagnose a layout error
+
+- **Construction:** check `layout.ok()` and `layout.error`. A layout can hold
+  16 bindings and 32 fields. Missing, repeated or ambiguous selections fail.
+- **Shader matching:** pipeline creation checks names, formats and binding
+  strides. To see diagnostics first, validate against the intended program:
+
+```cpp
+const auto report = renderer.validateVertexInputLayout(program, kera::vertexLayout<Vertex>());
+for (size_t i = 0; i < report.issue_count; ++i)
+{
+    keraLog(KERA_LOG_LEVEL_ERROR, report.issues[i].message);
 }
 ```
 
-Pass the slot count to `createUniformBuffer<Uniforms>(slotCount)`; `camera.count`
-reports it. Uploads and bindings use `sizeof(Uniforms)`.
-
-Choose a descriptor set the GPU is no longer using.
-Raw handles and frameless writes default to offset zero. Explicit byte offsets
-take precedence. To prepare sets ahead of time, use
-`.uniformSlot("globalParams", camera, slot)`.
-
-Typed handles follow the same lifetime rules as raw handles. Release each
-successful allocation once with `renderer.destroyBuffer(buffer)` when finished,
-including on partial initialization failure. Copies refer to the same allocation.
-Use `.handle` for APIs that accept only raw handles.
+**Manual layouts:** use `KERA_VERTEX_FORMAT_FLOAT4` for a vector and
+`KERA_VERTEX_FORMAT_FLOAT4X4` for a matrix. A matrix occupies four consecutive
+locations (64 bytes), all of which must fit within the binding stride.
 
 ## Uniform layout validation
 
@@ -171,7 +212,8 @@ including padding.
 
 ### 1. Register the uniform block
 
-The Instanced Triangle shader binds two matrices as `globalParams`.
+The [Instanced Triangle shader](../samples/shaders/instanced_triangle.slang)
+binds two matrices as `globalParams`.
 In a shared header, map the matrix type once, then register the fields
 at global scope. Skip the GLM mappings if your project already defines them.
 
@@ -218,7 +260,7 @@ If names differ, use `KERA_MEMBER_AS(view_matrix, "view")`.
 See [struct registration](STRUCT_REGISTRATION.md) for vectors, nested
 structs, array strides and matrix storage.
 
-### Descriptor writes
+### Choose a uniform overload
 
 The overload you choose determines whether Kera checks the layout before writing.
 
@@ -235,34 +277,68 @@ Earlier writes remain in effect.
 Copy any messages you need before the next validation call on the same renderer
 or before destroying it.
 
-## Resources And Frames
+## Descriptor updates
 
-The public API covers the sample path:
+A descriptor set connects shader variables to resources. For the
+[instanced shader](../samples/shaders/instanced_triangle.slang), use the
+program and pipeline built for **that shader**, not the basic triangle.
 
-- buffers, uniform ring buffers, textures, samplers, render targets.
-- graphics pipelines and reflected descriptor-set allocation.
-- descriptor updates by reflected shader variable name.
-- frame begin/end, render-pass begin/end, binding, and indexed draws.
-- resize, stats, UI forwarding, logging, validation reports, and debug names.
-- DamagedHelmet glTF loading through an ABI-safe `KeraGltfLoadedModel`.
-
-A typical frame:
+**At setup**, create a typed camera buffer and one descriptor set per ring
+slot. The example explicitly requests three slots. Check every handle with
+`isValid()` before use.
 
 ```cpp
-auto frame = renderer.beginFrame();
-renderer.beginRenderPass(frame, {.clearColor = {0.02f, 0.02f, 0.03f, 1.0f}, .clearDepth = 1.0f});
-renderer.bindPipeline(frame, pipeline);
-renderer.bindVertexBuffer(frame, 0, vertexBuffer);
-renderer.bindIndexBuffer(frame, indexBuffer, kera::IndexFormat::UInt16);
-renderer.bindDescriptorSet(frame, pipeline, descriptorSet);
-renderer.drawIndexed(frame, indexCount);
-renderer.endRenderPass(frame);
-renderer.endFrame(frame);
+constexpr uint32_t slotCount = 3;
+auto camera = renderer.createUniformBuffer<Camera>(slotCount);
+KeraDescriptorSetHandle sets[slotCount]{};
+for (auto& set : sets)
+{
+    set = renderer.createDescriptorSet(pipeline);
+}
 ```
 
-## Internal Headers
+**During a draw**, upload the current `Camera` value (`uniforms`). Use the
+same frame for upload and binding so the shader reads the slot just written.
+Inside the pass, bind the mesh and the transform buffer (`transforms`).
+Draw one instance per uploaded transform. If the update fails, skip the draw
+but still end the pass and frame.
 
-Headers such as `interfaces.h`, `factory.h`, `descriptors.h`, `result.h`,
-`reflection_contracts.h`, `gltf_loader.h`, Slang helpers, Vulkan backend headers, utility headers,
-and core SDL wrappers are implementation/internal headers. They may use STL and are not part of the
-installed DLL-safe API.
+```cpp
+const auto slot = renderer.getUniformRingBufferSlot(camera.handle, frame);
+if (slot < slotCount && renderer.uploadUniformBuffer(camera, frame, uniforms))
+{
+    auto writer = renderer.updateDescriptors(sets[slot], frame);
+    writer.uniform("globalParams", camera);
+    if (writer.ok())
+    {
+        renderer.bindPipeline(frame, pipeline);
+        renderer.bindVertexBuffer(frame, 0, mesh);
+        renderer.bindVertexBuffer(frame, 1, transforms);
+        renderer.bindIndexBuffer(frame, triangles);
+        renderer.bindDescriptorSet(frame, pipeline, sets[slot]);
+        renderer.drawIndexed(frame, triangles.count, transforms.count);
+    }
+    else
+    {
+        keraLog(KERA_LOG_LEVEL_ERROR, writer.validationReport().issues[0].message);
+    }
+}
+```
+
+For shaders with textures, chain `.sampledImage("sceneTexture", texture)`
+and `.sampler("sceneSampler", sampler)` using the shader's variable names.
+To prepare sets ahead of time, use `.uniformSlot("globalParams", camera, slot)`.
+Frameless writes default to offset zero unless you supply an explicit offset.
+
+**At shutdown**, call `renderer.destroyDescriptorSet(set)` for each valid set
+and `renderer.destroyBuffer(camera)` before releasing the pipeline.
+See [Instanced Triangle](../samples/instanced_triangle_sample.cpp) for the full flow.
+
+## Public API and ownership
+
+Use `<kera/renderer/api.h>` or the umbrella header `<kera/kera.h>`. The
+C++ wrapper calls the [C function table](RENDERER_ABI.md). Internal headers
+such as `interfaces.h` and `reflection_contracts.h` are not installed.
+
+String views borrow their bytes. Keep names alive while any layout uses
+them. For APIs accepting raw handles, pass the typed buffer's `.handle`.

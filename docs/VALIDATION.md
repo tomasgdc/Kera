@@ -5,19 +5,26 @@ SPDX-License-Identifier: Apache-2.0
 
 # Kera Validation
 
-This document records the local validation lanes used while hardening the Vulkan renderer.
-
 ## Default Validation
 
-Run the normal Windows debug build and CTest lane:
+After [building Kera](../README.md#run-the-triangle), run the quick tests
+from the repository root. No GPU or display is required.
+
+**Windows (PowerShell)**
 
 ```powershell
-cmake --build --preset windows-debug
-ctest --test-dir build/windows-debug -C Debug --output-on-failure
+ctest --test-dir build/windows-debug -C Debug -L quick --output-on-failure
 ```
 
-The default CTest lane is safe for machines without a visible Vulkan device. GPU-backed sample smoke tests are
-registered, but their launch script skips execution unless `KERA_RUN_GPU_SMOKE=1` is set.
+**Linux or WSL**
+
+```bash
+ctest --test-dir build/linux-debug -L quick --output-on-failure
+```
+
+Remove `-L quick` for the full suite. GPU smoke tests skip unless you set
+`KERA_RUN_GPU_SMOKE=1`. See [CTest labels](#ctest-labels) to narrow a failure
+or [GPU smoke logs](#gpu-smoke-logs) to inspect a sample run.
 
 ## GitHub Actions
 
@@ -161,7 +168,8 @@ the Slang source instead of duplicated in sample code.
 The common STL-free sample path is:
 
 - `createGraphicsShaderProgram()` builds a two-stage graphics program from one Slang file.
-- `VertexInputLayoutBuilder` declares only host vertex bindings and reflected shader field mapping.
+- [Vertex layouts](RENDERER_API.md#automatic-vertex-layouts) use `vertexLayout<T>()` for one buffer
+  or `VertexInputLayoutBuilder` for multiple vertex and instance buffers.
 - `createGraphicsPipeline(GraphicsPipelineCreateDesc)` validates that vertex input layout against
   stored shader-program reflection and derives descriptor layouts from Slang metadata.
 - `validateVertexInputLayout()` can run the same field-layout validation as a preflight diagnostic
