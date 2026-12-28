@@ -743,6 +743,7 @@ extern "C"
                                                                            KeraDescriptorSetHandle set,
                                                                            KeraStringView name,
                                                                            KeraUniformLayout layout);
+        int (*add_shader_search_directory)(KeraRenderer* renderer, KeraStringView directory);
     } KeraRendererApiV1;
 
 #define KERA_RENDERER_API_V1_SIZE_THROUGH(member) \

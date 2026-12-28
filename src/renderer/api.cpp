@@ -11,6 +11,7 @@
 #include "kera/utilities/logger.h"
 
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <new>
 #include <string>
@@ -23,6 +24,7 @@ struct KeraRenderer
     mutable std::vector<std::string> validation_messages;
     mutable std::vector<std::string> validation_names;
     mutable std::string attachment_error_message;
+    std::vector<std::filesystem::path> shader_directories;
 };
 
 namespace
@@ -506,12 +508,49 @@ namespace
         return renderer && renderer->renderer && renderer->renderer->isUiAvailable() ? 1 : 0;
     }
 
+    int addShaderSearchDirectory(KeraRenderer* renderer, KeraStringView directory)
+    {
+        if (!renderer || !directory.data || !directory.size)
+        {
+            return 0;
+        }
+
+        renderer->shader_directories.emplace_back(toString(directory));
+        return 1;
+    }
+
+    std::string resolveShaderPath(const KeraRenderer& renderer, std::string path)
+    {
+        if (renderer.shader_directories.empty())
+        {
+            return path;
+        }
+
+        const std::filesystem::path file(path);
+        std::error_code error;
+        if (file.is_absolute() || std::filesystem::is_regular_file(file, error))
+        {
+            return path;
+        }
+
+        for (const auto& directory : renderer.shader_directories)
+        {
+            const auto candidate = directory / file;
+            if (std::filesystem::is_regular_file(candidate, error))
+            {
+                return candidate.string();
+            }
+        }
+        // Preserve the requested name in the compiler's missing-file diagnostic.
+        return path;
+    }
+
     KeraShaderProgramHandle createGraphicsShaderProgram(KeraRenderer* renderer,
                                                         const KeraGraphicsShaderProgramDesc* desc)
     {
         if (!renderer || !renderer->renderer || !desc) return {};
         return toKera(renderer->renderer->createGraphicsShaderProgram({
-            .path = toString(desc->path),
+            .path = resolveShaderPath(*renderer, toString(desc->path)),
             .vertex_entry_point = toString(desc->vertex_entry_point),
             .fragment_entry_point = toString(desc->fragment_entry_point),
             .source = static_cast<kera::EShaderSourceKind>(desc->source),
@@ -1631,7 +1670,8 @@ namespace
                                   .take_completed_gpu_timings = takeCompletedGpuTimings,
                                   .destroy_gpu_timings = destroyGpuTimings,
                                   .validate_uniform_layout = validateUniformLayout,
-                                  .validate_descriptor_uniform_layout = validateDescriptorUniformLayout};
+                                  .validate_descriptor_uniform_layout = validateDescriptorUniformLayout,
+                                  .add_shader_search_directory = addShaderSearchDirectory};
 
 }  // namespace
 
