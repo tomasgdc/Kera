@@ -5,10 +5,14 @@ SPDX-License-Identifier: Apache-2.0
 
 # Registering C++ structures
 
-Include `<kera/struct_layout.h>` or `<kera/kera.h>` in a C++20 project.
-Put the registration at global scope in a shared header, after the type definition
-and before the first use of its traits. You can register a type from another library
-without editing it.
+Register a C++ struct once so Kera can build a vertex layout or check a
+uniform buffer against a shader. Without registration, Kera checks only
+the total size of a uniform block.
+
+## Register a struct
+
+In a shared C++20 header, define the struct first. Put `KERA_STRUCT` outside
+any namespace, before the first use of the registered type.
 
 ```cpp
 #include <kera/struct_layout.h>
@@ -23,71 +27,106 @@ namespace game
 }
 
 KERA_STRUCT(game::Camera,
-    KERA_MEMBER(position),
+    KERA_VECTOR_MEMBER(position),
     KERA_MEMBER(exposure)
 );
+```
 
+Here the shader expects `float3 position` and `float exposure`. Kera gets
+each field's offset and size from C++. Registration does not rearrange data
+or add padding.
+
+## Choose a member macro
+
+| C++ field | Shader field | Registration |
+| --- | --- | --- |
+| `float exposure` | `float exposure` | `KERA_MEMBER(exposure)` |
+| `float light_count` | `float lightCount` | `KERA_MEMBER_AS(light_count, "lightCount")` |
+| `float color[4]` | `float4 color` | `KERA_VECTOR_MEMBER(color)` |
+| `float weights[4]` | `float weights[4]` | `KERA_MEMBER(weights)` |
+
+For uniforms, **a vector is not an array**. Use `KERA_VECTOR_MEMBER` for
+a raw C array of two to four scalars that represents one vector. Use
+`KERA_MEMBER` for a mapped vector type such as `glm::vec4`.
+
+List each shader field once. You can omit C++ padding fields, but their
+bytes still count toward the total size. Use standard-layout, trivially
+copyable structs without bit-fields.
+
+## Shader type deduction
+
+Kera knows `float`, `double`, `int32_t` and `uint32_t`. For other types,
+declare the scalar kind, row count and column count once, before registering
+any struct that uses them. You do not need to edit the math library.
+
+```cpp
+#include <glm/glm.hpp>
+#include <kera/struct_layout.h>
+
+KERA_SHADER_TYPE(glm::vec4, FLOAT32, 1, 4);
+KERA_SHADER_TYPE(glm::mat4, FLOAT32, 4, 4);
+KERA_MATRIX_STORAGE(glm::mat4, COLUMN_MAJOR, sizeof(glm::vec4));
+```
+
+The scalar kinds are `FLOAT32`, `FLOAT64`, `INT32` and `UINT32`.
+For a column-major matrix, the stride is the number of bytes from one
+column to the next. For `ROW_MAJOR`, use the distance between rows.
+Kera checks stride and order when Slang reports them.
+
+Vertex input still infers vectors from short C arrays such as `float[3]`.
+The logical type traits also treat `float[3][4]` as a 3-by-4 matrix.
+For uniforms, wrap raw matrix storage in a named type and map it as above;
+otherwise Kera treats it as a two-dimensional array.
+
+## Uniform storage
+
+Register nested structs **before** the structs that contain them. With the
+GLM mappings above, this example checks all 64 lights using one shared layout:
+
+```cpp
+#include <array>
+
+struct Light
+{
+    glm::vec4 position;
+    glm::vec4 color;
+};
+
+KERA_STRUCT(Light,
+    KERA_MEMBER(position),
+    KERA_MEMBER(color)
+);
+
+struct LightingUniforms
+{
+    glm::vec4 ambient;
+    std::array<Light, 64> lights;
+};
+
+KERA_STRUCT(LightingUniforms,
+    KERA_MEMBER(ambient),
+    KERA_MEMBER(lights)
+);
+```
+
+`Light lights[64]` works the same way. For multidimensional arrays, Kera
+checks the length and byte stride of each dimension. For example, consecutive
+elements of `float weights[4]` are 4 bytes apart. If the shader expects a
+16-byte stride, matching the element count alone is not enough.
+
+[Validate the block](RENDERER_API.md#uniform-layout-validation) using its
+shader binding name. If the report says `scene.lights[].color`, check
+`Light::color` against the shader's `Light` definition. The offset is
+relative to one light, not the start of the buffer.
+
+## Inspect a registration
+
+```cpp
 static_assert(kera::RegisteredStruct<game::Camera>);
 using CameraLayout = kera::StructTraits<game::Camera>;
 static_assert(CameraLayout::member_count == 2);
 static_assert(CameraLayout::members[1].offset == offsetof(game::Camera, exposure));
 ```
 
-`StructTraits<T>` exposes the registered `Type`, its spelling as `name`, its full
-`size` and `alignment`, and a constexpr `members` array in registration order.
-Each entry records the member's name, byte offset and byte size. Arrays and nested
-structures occupy one entry each. You can omit fields such as padding.
-The full structure size still includes them.
-
-If field names differ, pass the C++ member first and the shader name second.
-For example, `KERA_MEMBER_AS(camera_position, "cameraPosition")` uses
-`cameraPosition` for vertex layouts and uniform checks. Kera still gets the
-offset, size and type from `camera_position`.
-
-Use standard-layout, trivially copyable types. List each selected non-static data
-member once. Bit-fields are unsupported. For template types whose names contain
-commas, introduce a type alias before registration.
-
-Use `if constexpr (kera::RegisteredStruct<T>)` in generic code to access these
-traits only for registered types.
-
-## Shader type deduction
-
-Each member's `shader_type` records a scalar kind, row count and column count.
-Kera recognizes `float`, `double`, `int32_t` and `uint32_t`. A scalar has shape
-1 × 1. By convention, a C array of two to four scalars represents a vector,
-and a two-dimensional scalar array represents a matrix when both dimensions
-are between two and four. For example, `float[3][4]` has three rows and four
-columns. C++ cannot distinguish a vector from a short scalar array. Use an
-unmapped wrapper type when the field represents separate array elements.
-
-Map a math library type once at global scope, before using it in a registration.
-Pass the scalar kind, logical rows and logical columns in that order.
-
-```cpp
-#include <kera/struct_layout.h>
-
-struct Vec3 { float x, y, z; };
-KERA_SHADER_TYPE(Vec3, FLOAT32, 1, 3);
-
-struct Vertex
-{
-    Vec3 position;
-    float uv[2];
-};
-
-KERA_STRUCT(Vertex, KERA_MEMBER(position), KERA_MEMBER(uv));
-
-static_assert(kera::ShaderCompatibleType<Vec3>);
-static_assert(kera::StructTraits<Vertex>::members[0].shader_type.columns == 3);
-static_assert(kera::StructTraits<Vertex>::members[1].shader_type.columns == 2);
-```
-
-The available scalar kinds are `FLOAT32`, `FLOAT64`, `INT32` and `UINT32`.
-For an unmapped type, `kera::ShaderTypeTraits<T>::kType.scalar` is
-`kera::EShaderScalarType::UNKNOWN` and `ShaderCompatibleType<T>` is false.
-The member still has its original name, offset and byte size.
-
-These mappings describe logical types. They do not verify packing, matrix
-storage order, GPU support or agreement with a compiled shader. Rebuild
-consumers that use the extended `StructMember` layout.
+`members` follows registration order. Each array or nested struct is one
+entry. Rebuild code that uses the updated `StructMember` layout.

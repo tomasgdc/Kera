@@ -55,7 +55,10 @@ struct Vertex
     float color[3];
 };
 
-KERA_STRUCT(Vertex, KERA_MEMBER(position), KERA_MEMBER(color));
+KERA_STRUCT(Vertex,
+    KERA_MEMBER(position),
+    KERA_MEMBER(color)
+);
 
 constexpr auto vertexInput = kera::vertexLayout<Vertex>();
 constexpr auto instanceInput = kera::vertexLayout<Vertex>(1, KERA_VERTEX_INPUT_RATE_INSTANCE);
@@ -162,37 +165,58 @@ Use `.handle` for APIs that accept only raw handles.
 
 ## Uniform layout validation
 
-Kera compares `sizeof(T)` with the size of the shader's uniform block, including
-padding. Register the struct at global scope to check individual fields.
-For example, the Instanced Triangle shader expects two matrices in `globalParams`.
+Check the C++ layout after compiling the shader and before creating the
+pipeline. **Without registration, Kera checks only the total byte size**,
+including padding.
+
+### 1. Register the uniform block
+
+The Instanced Triangle shader binds two matrices as `globalParams`.
+In a shared header, map the matrix type once, then register the fields
+at global scope. Skip the GLM mappings if your project already defines them.
 
 ```cpp
+#include <glm/glm.hpp>
+#include <kera/kera.h>
+
+KERA_SHADER_TYPE(glm::mat4, FLOAT32, 4, 4);
+KERA_MATRIX_STORAGE(glm::mat4, COLUMN_MAJOR, sizeof(glm::vec4));
+
 struct Camera
 {
-    float projection[4][4];
-    float view[4][4];
+    glm::mat4 projection;
+    glm::mat4 view;
 };
-KERA_STRUCT(Camera, KERA_MEMBER(projection), KERA_MEMBER(view));
+
+KERA_STRUCT(Camera,
+    KERA_MEMBER(projection),
+    KERA_MEMBER(view)
+);
 ```
 
-Once the shader compiles, call `validateUniformLayout<T>()` to catch mismatches
-before creating a pipeline. The check passes when `report.issue_count` is zero.
+### 2. Validate by binding name
+
+Pass the shader variable name (`"globalParams"`), not the C++ type name
+(`"Camera"`). In a setup function that returns `bool`:
 
 ```cpp
 const auto report = renderer.validateUniformLayout<Camera>(program, "globalParams");
-for (size_t i = 0; i < report.issue_count; ++i)
+if (report.issue_count != 0)
 {
-    keraLog(KERA_LOG_LEVEL_ERROR, report.issues[i].message);
+    for (size_t i = 0; i < report.issue_count; ++i)
+    {
+        keraLog(KERA_LOG_LEVEL_ERROR, report.issues[i].message);
+    }
+    return false;
 }
 ```
 
-Kera matches registered fields by name and checks their byte offsets, sizes,
-scalar types and dimensions. Register fields in any order. Omit padding fields
-and use [`KERA_MEMBER_AS`](STRUCT_REGISTRATION.md) when names differ.
+Kera matches fields by name, then checks offsets, sizes, scalar types and
+dimensions. Changing registration order does not change the memory layout.
+If names differ, use `KERA_MEMBER_AS(view_matrix, "view")`.
 
-Unregistered types get a size check only. Field validation rejects unknown
-types, shader arrays and nested structs. It checks matrix dimensions but
-cannot detect a row-major versus column-major mismatch.
+See [struct registration](STRUCT_REGISTRATION.md) for vectors, nested
+structs, array strides and matrix storage.
 
 ### Descriptor writes
 
