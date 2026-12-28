@@ -85,9 +85,7 @@ auto renderer = kera::Renderer::create({
     .height = height,
 });
 
-auto program = renderer.createGraphicsShaderProgram({
-    .path = kera::stringView("samples/shaders/triangle.slang"),
-});
+auto program = renderer.loadShader("samples/shaders/triangle.slang");
 
 auto pipeline = renderer.createGraphicsPipeline({
     .shader_program = program,
@@ -95,11 +93,46 @@ auto pipeline = renderer.createGraphicsPipeline({
 });
 ```
 
-Check `renderer.isValid()`, `program.isValid()` and `pipeline.isValid()`.
-Kera reports failures through return values and validation reports rather than
-exceptions. Pipeline creation validates the layout automatically. If the pipeline is invalid,
-[check the shader inputs](#diagnose-a-layout-error). If the
-pipeline is invalid, [check the shader inputs](#diagnose-a-layout-error).
+Check `isValid()` after creating the renderer, shader program, and pipeline.
+Kera returns errors and validation reports instead of throwing exceptions.
+When you create a pipeline, Kera checks the vertex layout against the shader
+inputs. If that check fails, [diagnose the layout error](#diagnose-a-layout-error).
+
+### Loading Slang shaders
+
+`loadShader` uses `vertexMain` and `fragmentMain` by default. To use other
+entry points, pass the vertex name first, then the fragment name.
+
+```cpp
+renderer.addShaderSearchDirectory("samples/shaders");
+auto triangle = renderer.loadShader("triangle.slang");
+auto scene = renderer.loadShader("multi_pass.slang", "sceneVertexMain", "sceneFragmentMain");
+```
+
+Kera checks the path as given. If a relative path doesn't match a file,
+Kera tries each search directory in the order you added it. These directories
+don't affect how Slang resolves imports.
+
+For multiple passes in one file, use `shaderFile` to specify the path once.
+Each `graphics` call creates a separate program. The last argument is an
+optional debug name.
+
+```cpp
+auto source = renderer.shaderFile("multi_pass.slang");
+auto scene = source.graphics("sceneVertexMain", "sceneFragmentMain", "Scene");
+auto shadow = source.graphics("shadowVertexMain", "shadowFragmentMain", "Shadow");
+```
+
+To name a program without changing its entry points, use
+`renderer.loadShader("triangle.slang", nullptr, nullptr, "Triangle")`.
+For SPIR-V, use `createGraphicsShaderProgram` instead.
+
+- **Lifetime:** `source` borrows the path and renderer. Keep the path string
+  alive and don't move or destroy the renderer while you use `source`.
+- **Errors:** If `program.isValid()` is false, check the renderer log for
+  the file name, entry point, and Slang compiler messages.
+- **Cleanup:** Call `renderer.destroyShaderProgram(program)` for each valid
+  program when you're done with it.
 
 ### Typed buffers
 
@@ -256,9 +289,7 @@ The shader declares `ParameterBlock<Uniforms> globalParams`. Pass
 setup function that returns `bool`:
 
 ```cpp
-auto program = renderer.createGraphicsShaderProgram({
-    .path = kera::stringView("samples/shaders/instanced_triangle.slang"),
-});
+auto program = renderer.loadShader("samples/shaders/instanced_triangle.slang");
 
 if (!program.isValid())
 {
