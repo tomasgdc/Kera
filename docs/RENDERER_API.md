@@ -74,7 +74,9 @@ auto pipeline = renderer.createGraphicsPipeline({
 ```
 
 Check `renderer.isValid()`, `program.isValid()` and `pipeline.isValid()`.
-Pipeline creation validates the layout automatically.
+Kera reports failures through return values and validation reports rather than
+exceptions. Pipeline creation validates the layout automatically. If the
+pipeline is invalid, [check the shader inputs](#diagnose-a-layout-error).
 
 ### Typed buffers
 

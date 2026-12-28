@@ -64,21 +64,6 @@ beside the [C++ vertex definition](samples/basic_triangle_sample.h). Kera matche
 `position` and `color` by name. The [renderer guide](docs/RENDERER_API.md)
 walks through setup, drawing and cleanup.
 
-## Create a graphics pipeline
-
-Once you have a renderer, a shader program and a [registered vertex type](docs/RENDERER_API.md#automatic-vertex-layouts),
-the pipeline needs just two inputs:
-
-```cpp
-auto pipeline = renderer.createGraphicsPipeline({
-    .shader_program = program,
-    .vertex_input = kera::vertexLayout<Vertex>(),
-});
-```
-
-Kera uses return values and validation reports rather than exceptions.
-If `pipeline.isValid()` is false, [check the shader inputs](docs/RENDERER_API.md#diagnose-a-layout-error).
-
 ## Other build options
 
 - **Release:** run `.\build-windows.ps1 -Preset windows-release` or
