@@ -278,56 +278,19 @@ namespace kera
 
     bool MultiPassRenderingSample::createShaderPrograms()
     {
-        const std::string shader_path = resolveShaderPath(kShaderPath);
-        m_scene_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView("sceneVertexMain"),
-            .fragment_entry_point = stringView("sceneFragmentMain"),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = stringView("Multi-Pass Scene Shader"),
-        });
-        m_shadow_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView("shadowVertexMain"),
-            .fragment_entry_point = stringView("shadowFragmentMain"),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = stringView("Multi-Pass Shadow Shader"),
-        });
-        m_composite_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView("compositeVertexMain"),
-            .fragment_entry_point = stringView("compositeFragmentMain"),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = stringView("Multi-Pass Composite Shader"),
-        });
-        m_shadow_preview_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView("compositeVertexMain"),
-            .fragment_entry_point = stringView("shadowPreviewFragmentMain"),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = stringView("Multi-Pass Shadow Preview Shader"),
-        });
-        m_shadow_inset_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView("compositeVertexMain"),
-            .fragment_entry_point = stringView("shadowInsetFragmentMain"),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = stringView("Multi-Pass Shadow Inset Shader"),
-        });
-        m_msaa_comparison_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView("compositeVertexMain"),
-            .fragment_entry_point = stringView("msaaComparisonFragmentMain"),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = stringView("Multi-Pass MSAA Comparison Shader"),
-        });
-        m_shadow_comparison_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView("compositeVertexMain"),
-            .fragment_entry_point = stringView("shadowComparisonFragmentMain"),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = stringView("Multi-Pass Shadow Comparison Shader"),
-        });
+        const auto source = m_renderer.shaderFile(kShaderPath);
+        m_scene_shader_program = source.graphics("sceneVertexMain", "sceneFragmentMain", "Multi-Pass Scene Shader");
+        m_shadow_shader_program = source.graphics("shadowVertexMain", "shadowFragmentMain", "Multi-Pass Shadow Shader");
+        m_composite_shader_program =
+            source.graphics("compositeVertexMain", "compositeFragmentMain", "Multi-Pass Composite Shader");
+        m_shadow_preview_shader_program =
+            source.graphics("compositeVertexMain", "shadowPreviewFragmentMain", "Multi-Pass Shadow Preview Shader");
+        m_shadow_inset_shader_program =
+            source.graphics("compositeVertexMain", "shadowInsetFragmentMain", "Multi-Pass Shadow Inset Shader");
+        m_msaa_comparison_shader_program =
+            source.graphics("compositeVertexMain", "msaaComparisonFragmentMain", "Multi-Pass MSAA Comparison Shader");
+        m_shadow_comparison_shader_program = source.graphics("compositeVertexMain", "shadowComparisonFragmentMain",
+                                                             "Multi-Pass Shadow Comparison Shader");
         return m_scene_shader_program.isValid() && m_shadow_shader_program.isValid() &&
                m_composite_shader_program.isValid() && m_shadow_preview_shader_program.isValid() &&
                m_shadow_inset_shader_program.isValid() && m_msaa_comparison_shader_program.isValid() &&
@@ -508,22 +471,14 @@ namespace kera
 
     bool MultiPassRenderingSample::createSponzaPipelines()
     {
-        const std::string shader_path = resolveShaderPath(kShaderPath);
-        m_sponza_scene_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView(multiPassSponzaShader::kSceneVertexEntryPoint),
-            .fragment_entry_point = stringView(multiPassSponzaShader::kSceneFragmentEntryPoint),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = stringView("Attachment Playground Sponza Scene Shader"),
-        });
+        const auto source = m_renderer.shaderFile(kShaderPath);
+        m_sponza_scene_shader_program = source.graphics(multiPassSponzaShader::kSceneVertexEntryPoint,
+                                                        multiPassSponzaShader::kSceneFragmentEntryPoint,
+                                                        "Attachment Playground Sponza Scene Shader");
 
-        m_sponza_shadow_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView(multiPassSponzaShader::kShadowVertexEntryPoint),
-            .fragment_entry_point = stringView(multiPassSponzaShader::kShadowFragmentEntryPoint),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = stringView("Attachment Playground Sponza Shadow Shader"),
-        });
+        m_sponza_shadow_shader_program = source.graphics(multiPassSponzaShader::kShadowVertexEntryPoint,
+                                                         multiPassSponzaShader::kShadowFragmentEntryPoint,
+                                                         "Attachment Playground Sponza Shadow Shader");
 
         if (!m_sponza_scene_shader_program.isValid() || !m_sponza_shadow_shader_program.isValid())
         {

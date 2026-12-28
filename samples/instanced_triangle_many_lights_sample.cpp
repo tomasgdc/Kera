@@ -110,15 +110,10 @@ namespace kera
 
     bool InstancedTriangleManyLightsSample::createShaderPrograms()
     {
-        const std::string shader_path = resolveShaderPath(manyLightsShader::kPath);
+        const auto source = m_renderer.shaderFile(manyLightsShader::kPath);
 
-        m_geometry_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView(manyLightsShader::kGeometryVertexEntryPoint),
-            .fragment_entry_point = stringView(manyLightsShader::kGeometryFragmentEntryPoint),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = {},
-        });
+        m_geometry_shader_program =
+            source.graphics(manyLightsShader::kGeometryVertexEntryPoint, manyLightsShader::kGeometryFragmentEntryPoint);
 
         if (!m_geometry_shader_program.isValid() ||
             !validateSampleUniform<GeometryUniforms>(m_renderer, m_geometry_shader_program,
@@ -127,13 +122,8 @@ namespace kera
             return false;
         }
 
-        m_lighting_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView(manyLightsShader::kFullscreenVertexEntryPoint),
-            .fragment_entry_point = stringView(manyLightsShader::kLightingFragmentEntryPoint),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = {},
-        });
+        m_lighting_shader_program = source.graphics(manyLightsShader::kFullscreenVertexEntryPoint,
+                                                    manyLightsShader::kLightingFragmentEntryPoint);
 
         return m_lighting_shader_program.isValid() &&
                validateSampleUniform<LightingUniforms>(m_renderer, m_lighting_shader_program,

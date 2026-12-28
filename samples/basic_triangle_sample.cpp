@@ -16,8 +16,6 @@ namespace kera
         namespace basicTriangleShader
         {
             constexpr const char* kPath = "shaders/triangle.slang";
-            constexpr const char* kVertexEntryPoint = "vertexMain";
-            constexpr const char* kFragmentEntryPoint = "fragmentMain";
         }  // namespace basicTriangleShader
     }  // namespace
 
@@ -53,14 +51,7 @@ namespace kera
 
     bool BasicTriangleSample::createShaderProgram()
     {
-        const std::string shader_path = resolveShaderPath(basicTriangleShader::kPath);
-        m_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView(basicTriangleShader::kVertexEntryPoint),
-            .fragment_entry_point = stringView(basicTriangleShader::kFragmentEntryPoint),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = {},
-        });
+        m_shader_program = m_renderer.loadShader(basicTriangleShader::kPath);
         return static_cast<bool>(m_shader_program.isValid());
     }
 

@@ -112,14 +112,9 @@ namespace kera
 
     bool DamagedHelmetSample::createShaderPrograms()
     {
-        const std::string shader_path = resolveShaderPath(damagedHelmetShader::kPath);
-        m_mesh_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView(damagedHelmetShader::kMeshVertexEntryPoint),
-            .fragment_entry_point = stringView(damagedHelmetShader::kMeshFragmentEntryPoint),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = {},
-        });
+        const auto source = m_renderer.shaderFile(damagedHelmetShader::kPath);
+        m_mesh_shader_program =
+            source.graphics(damagedHelmetShader::kMeshVertexEntryPoint, damagedHelmetShader::kMeshFragmentEntryPoint);
 
         if (!m_mesh_shader_program.isValid() ||
             !validateSampleUniform<HelmetUniforms>(m_renderer, m_mesh_shader_program,
@@ -128,13 +123,8 @@ namespace kera
             return false;
         }
 
-        m_display_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView(damagedHelmetShader::kFullscreenVertexEntryPoint),
-            .fragment_entry_point = stringView(damagedHelmetShader::kFullscreenFragmentEntryPoint),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = {},
-        });
+        m_display_shader_program = source.graphics(damagedHelmetShader::kFullscreenVertexEntryPoint,
+                                                   damagedHelmetShader::kFullscreenFragmentEntryPoint);
 
         return m_display_shader_program.isValid();
     }
