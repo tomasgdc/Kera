@@ -44,6 +44,11 @@ namespace
         float tint[4];
     };
 
+    struct InstanceTransform
+    {
+        float model[4][4];
+    };
+
     struct UnsupportedVertex
     {
         uint32_t id;
@@ -57,6 +62,9 @@ KERA_STRUCT(PublicVertex,
 KERA_STRUCT(MixedVertex,
     KERA_MEMBER(tint),
     KERA_MEMBER(uv)
+);
+KERA_STRUCT(InstanceTransform,
+    KERA_MEMBER_AS(model, "model_matrix")
 );
 KERA_STRUCT(UnsupportedVertex,
     KERA_MEMBER(id)
@@ -80,6 +88,87 @@ TEST(KeraRendererPublicApi, GeneratesVertexLayoutFromRegisteredFields)
     EXPECT_STREQ(kLayout.fields[0].field_name.data, "tint");
     EXPECT_EQ(kLayout.fields[1].format, KERA_VERTEX_FORMAT_FLOAT2);
     EXPECT_EQ(kLayout.fields[1].offset, offsetof(MixedVertex, uv));
+}
+
+TEST(KeraRendererPublicApi, ComposesRegisteredVertexAndInstanceStreams)
+{
+    constexpr auto layout = kera::VertexInputLayoutBuilder{}
+                                .vertex<PublicVertex>("vertex")
+                                .vertex<MixedVertex>()
+                                .instance<InstanceTransform>("instance")
+                                .layout();
+    ASSERT_TRUE(layout.ok());
+    ASSERT_EQ(layout.binding_count, 3u);
+    EXPECT_EQ(layout.bindings[1].input_rate, KERA_VERTEX_INPUT_RATE_VERTEX);
+    EXPECT_EQ(layout.bindings[2].input_rate, KERA_VERTEX_INPUT_RATE_INSTANCE);
+    EXPECT_EQ(layout.bindings[2].stride, sizeof(InstanceTransform));
+    ASSERT_EQ(layout.field_count, 5u);
+    EXPECT_STREQ(layout.fields[0].parameter_name.data, "vertex");
+    EXPECT_STREQ(layout.fields[4].parameter_name.data, "instance");
+    EXPECT_STREQ(layout.fields[4].field_name.data, "model_matrix");
+    EXPECT_EQ(layout.fields[4].binding, 2u);
+    EXPECT_EQ(layout.fields[4].format, KERA_VERTEX_FORMAT_FLOAT4X4);
+}
+
+TEST(KeraRendererPublicApi, SelectsFieldsWithoutRepacking)
+{
+    using Error = kera::VertexInputLayout::Error;
+    constexpr auto layout = kera::vertexLayout<MixedVertex>(3);
+    constexpr auto subset = layout.only("tint");
+    ASSERT_TRUE(subset.ok());
+    EXPECT_EQ(subset.field_count, 1u);
+    EXPECT_EQ(subset.fields[0].offset, offsetof(MixedVertex, tint));
+    EXPECT_EQ(subset.bindings[0].stride, sizeof(MixedVertex));
+    EXPECT_EQ(layout.only("uv", "tint").fields[0].binding, 3u);
+    EXPECT_EQ(layout.only("missing").error, Error::UNKNOWN_FIELD);
+    EXPECT_EQ(layout.only("uv", "uv").error, Error::DUPLICATE_FIELD);
+}
+
+TEST(KeraRendererPublicApi, RejectsOverflowWithoutPublishingPartialLayouts)
+{
+    using Layout = kera::VertexInputLayout;
+    kera::VertexInputLayoutBuilder bindings;
+    for (uint32_t i = 0; i < Layout::kMaxBindings; ++i) bindings.vertexBinding<PublicVertex>(i);
+    ASSERT_TRUE(bindings.layout().ok());
+    EXPECT_EQ(bindings.vertex<PublicVertex>().layout().error, Layout::Error::BINDING_CAPACITY);
+
+    kera::VertexInputLayoutBuilder fields;
+    for (size_t i = 0; i < Layout::kMaxFields; ++i) fields.field("position", 0, 0, KERA_VERTEX_FORMAT_FLOAT3);
+    ASSERT_TRUE(fields.layout().ok());
+    const auto overflow = fields.instance<InstanceTransform>().layout();
+    EXPECT_EQ(overflow.error, Layout::Error::FIELD_CAPACITY);
+    EXPECT_EQ(overflow.view().field_count, 0u);
+}
+
+TEST(KeraRendererPublicApi, FailedSelectionNeverReachesAnInputlessPipeline)
+{
+    int calls = 0;
+    KeraRendererApiV1 api{};
+    api.destroy = +[](KeraRenderer*) {};
+    api.validate_vertex_input_layout = +[](const KeraRenderer* renderer, KeraShaderProgramHandle,
+                                           KeraVertexInputLayout layout)
+    {
+        EXPECT_EQ(layout.binding_count, 0u);
+        ++*reinterpret_cast<int*>(const_cast<KeraRenderer*>(renderer));
+        return KeraRendererValidationReport{};
+    };
+    api.create_graphics_pipeline = +[](KeraRenderer* renderer, const KeraGraphicsPipelineCreateDesc*)
+    {
+        ++*reinterpret_cast<int*>(renderer);
+        return KeraGraphicsPipelineHandle{1, 1};
+    };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&calls), &api);
+    const auto failed = kera::vertexLayout<PublicVertex>().only("missing");
+    const auto report = renderer.validateVertexInputLayout({}, failed);
+    ASSERT_EQ(report.issue_count, 1u);
+    EXPECT_STREQ(report.issues[0].message.data, "Unknown vertex field selection.");
+    EXPECT_FALSE(renderer.createGraphicsPipeline({.vertex_input = failed}).isValid());
+    EXPECT_EQ(calls, 0);
+    ASSERT_EQ(failed.view().binding_count, 1u);
+    EXPECT_EQ(failed.view().bindings[0].stride, 0u);
+    EXPECT_EQ(renderer.validateVertexInputLayout({}, {}).issue_count, 0u);
+    EXPECT_TRUE(renderer.createGraphicsPipeline({}).isValid());
+    EXPECT_EQ(calls, 2);
 }
 
 static_assert(kera::IndexElement<uint16_t> && kera::IndexElement<uint32_t>);
