@@ -5,7 +5,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # Kera renderer guide
 
-Start with [Basic Triangle](../README.md#run-the-triangle). The application
+[Build Kera](../README.md#build-kera), then [run sample 0](../README.md#run-samples) (Basic Triangle).
+The application
 owns the SDL window and event loop. The C++ wrapper releases the renderer on destruction.
 You create, bind and release its resources.
 

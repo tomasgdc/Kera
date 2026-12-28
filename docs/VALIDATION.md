@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Default Validation
 
-After [building Kera](../README.md#run-the-triangle), run the quick tests
+After [building Kera](../README.md#build-kera), run the quick tests
 from the repository root. No GPU or display is required.
 
 **Windows (PowerShell)**

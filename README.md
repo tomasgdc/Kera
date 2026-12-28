@@ -9,12 +9,12 @@ Kera is a C++20 rendering library for Vulkan 1.3 and SDL3. Write a Slang shader,
 register your C++ vertex fields, and Kera checks that the two agree when you
 create a pipeline.
 
-[Draw your first triangle](docs/RENDERER_API.md#draw-a-triangle) |
+[Renderer API](docs/RENDERER_API.md) |
 [Register a struct](docs/STRUCT_REGISTRATION.md) |
 [Run tests](docs/VALIDATION.md) |
 [Use the C ABI](docs/RENDERER_ABI.md)
 
-## Run the triangle
+## Build Kera
 
 Install Git, CMake 3.25+ and the Vulkan SDK. On Windows, install Visual Studio
 2026 with **Desktop development with C++**. On Linux, use a C++20 compiler
@@ -26,28 +26,23 @@ cd Kera
 ```
 
 Already cloned? Run `git submodule update --init --recursive` from the repository root.
-Choose your platform below. The first command configures and builds Debug.
-**No GPU or display?** Stop after the build and [run the host tests](docs/VALIDATION.md#default-validation)
-instead. This also works on WSL without Vulkan presentation support.
 
-**Windows (PowerShell)**
+Run the Debug build for your platform:
 
-```powershell
-.\build-windows.ps1
-.\run-windows-sample.ps1 -SampleIndex 0
-```
+- **Windows (PowerShell):** `.\build-windows.ps1`
+- **Linux (Bash):** `bash ./build-linux.sh`
 
-**Linux (Bash)**
+Both scripts configure and build the library and samples. Without a GPU or
+display, you can still [run the host tests](docs/VALIDATION.md#default-validation).
 
-```bash
-bash ./build-linux.sh
-bash ./run-linux-sample.sh --sample-index 0
-```
+## Run samples
 
-You should see a triangle with red, green and blue corners. Press **A/D** to
-switch samples or **F1** to toggle statistics.
+- **Windows (PowerShell):** `.\run-windows-sample.ps1`
+- **Linux (Bash):** `bash ./run-linux-sample.sh`
 
-## What to try next
+Both commands open Attachment Playground by default. To choose a sample,
+append `-SampleIndex 0` on Windows or `--sample-index 0` on Linux, replacing
+`0` with an index below. Press **A/D** to switch samples or **F1** to toggle statistics.
 
 | Index | Sample | What to look for |
 | --- | --- | --- |
@@ -57,12 +52,6 @@ switch samples or **F1** to toggle statistics.
 | 3 | [Damaged Helmet](samples/damaged_helmet_sample.cpp) | Load a glTF mesh and textures |
 | 4 | [Helmet IBL](samples/damaged_helmet_ibl_lighting_sample.cpp) | Light the mesh with an environment map |
 | 5 | [Attachment Playground](samples/multi_pass_rendering_sample.cpp) | Explore Sponza, MSAA and shadow passes |
-
-Change the index in the run command above. Omitting it opens sample 5.
-For the shader side of sample 0, open [triangle.slang](samples/shaders/triangle.slang)
-beside the [C++ vertex definition](samples/basic_triangle_sample.h). Kera matches
-`position` and `color` by name. The [renderer guide](docs/RENDERER_API.md)
-walks through setup, drawing and cleanup.
 
 ## Other build options
 
