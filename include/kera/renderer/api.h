@@ -1583,14 +1583,6 @@ namespace kera
             return isValid() && m_renderer.endFrame(m_handle);
         }
 
-        /// Begins a backbuffer pass with a default clear depth of 1.
-        /// @return An inactive pass if the frame is invalid or another pass is open.
-        [[nodiscard]] RenderPassRecording beginRenderPass(const KeraRenderPassDesc& desc = {{}, 1.0f}) const noexcept;
-        /// Begins an offscreen pass on @p target.
-        /// @return An inactive pass if the frame or target is invalid, or if another pass is open.
-        [[nodiscard]] RenderPassRecording beginRenderPass(RenderTargetHandle target,
-                                                          const KeraRenderPassDesc& desc = {{}, 1.0f}) const noexcept;
-
         /// Records a backbuffer pass with default clear values.
         /// @return @c true if the callback was invoked. The pass ends automatically when @p draw returns.
         template <typename Draw>
@@ -1638,34 +1630,17 @@ namespace kera
         IndexBuffer<I> indices;
     };
 
-    /// Ends the pass when it goes out of scope, without submitting the frame.
+    /// Records commands during a Frame::renderPass() callback. Do not retain the pass after the callback returns.
     /// @note A command returns @c true if it was forwarded to the backend. This does not indicate GPU completion.
     class RenderPassRecording
     {
     public:
         RenderPassRecording(const RenderPassRecording&) = delete;
         RenderPassRecording& operator=(const RenderPassRecording&) = delete;
-        ~RenderPassRecording()
-        {
-            end();
-        }
-
         /// Returns whether this pass is still active and accepts commands.
         explicit operator bool() const noexcept
         {
             return m_frame.isValid() && m_frame.m_renderer.m_in_pass && m_serial == m_frame.m_renderer.m_pass_serial;
-        }
-
-        /// Ends the pass explicitly. Returns @c false if the pass is no longer active.
-        bool end() noexcept
-        {
-            if (!*this)
-            {
-                return false;
-            }
-
-            m_frame.m_renderer.endRenderPass(m_frame);
-            return true;
         }
 
         /// Selects the graphics pipeline for subsequent descriptor bindings and draws.
@@ -1757,10 +1732,15 @@ namespace kera
 
     private:
         friend class Frame;
-        RenderPassRecording(Frame frame, bool active) noexcept
-            : m_frame(frame), m_serial(active ? frame.m_renderer.m_pass_serial : 0)
+        explicit RenderPassRecording(Frame frame) noexcept : m_frame(frame), m_serial(frame.m_renderer.m_pass_serial) {}
+        ~RenderPassRecording()
         {
+            if (*this)
+            {
+                m_frame.m_renderer.endRenderPass(m_frame);
+            }
         }
+
         Frame m_frame;
         uint64_t m_serial;
     };
@@ -1776,38 +1756,16 @@ namespace kera
         return Frame(*this, m_recording);
     }
 
-    inline RenderPassRecording Frame::beginRenderPass(const KeraRenderPassDesc& desc) const noexcept
-    {
-        if (!isValid() || m_renderer.m_in_attachments || m_renderer.m_in_pass)
-        {
-            return {*this, false};
-        }
-
-        m_renderer.beginRenderPass(m_handle, desc);
-        return {*this, true};
-    }
-
-    inline RenderPassRecording Frame::beginRenderPass(RenderTargetHandle target,
-                                                      const KeraRenderPassDesc& desc) const noexcept
-    {
-        if (!isValid() || m_renderer.m_in_attachments || m_renderer.m_in_pass || !target.isValid())
-        {
-            return {*this, false};
-        }
-
-        m_renderer.beginRenderPass(m_handle, target, desc);
-        return {*this, true};
-    }
-
     template <typename Draw>
     bool Frame::renderPass(const KeraRenderPassDesc& desc, Draw&& draw) const
     {
-        auto pass = beginRenderPass(desc);
-        if (!pass)
+        if (!isValid() || m_renderer.m_in_attachments || m_renderer.m_in_pass)
         {
             return false;
         }
 
+        m_renderer.beginRenderPass(m_handle, desc);
+        RenderPassRecording pass(*this);
         static_cast<Draw&&>(draw)(pass);
         return true;
     }
@@ -1815,12 +1773,13 @@ namespace kera
     template <typename Draw>
     bool Frame::renderPass(RenderTargetHandle target, const KeraRenderPassDesc& desc, Draw&& draw) const
     {
-        auto pass = beginRenderPass(target, desc);
-        if (!pass)
+        if (!isValid() || m_renderer.m_in_attachments || m_renderer.m_in_pass || !target.isValid())
         {
             return false;
         }
 
+        m_renderer.beginRenderPass(m_handle, target, desc);
+        RenderPassRecording pass(*this);
         static_cast<Draw&&>(draw)(pass);
         return true;
     }

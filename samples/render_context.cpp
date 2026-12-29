@@ -25,16 +25,16 @@ namespace kera
             return;
         }
 
-        auto pass = m_frame.beginRenderPass({.clear_color = clear_color, .clear_depth = 1.0f});
-        if (pass)
-        {
-            m_rendered_backbuffer = true;
-            draw(pass);
-            if (pass)
-            {
-                m_renderer.renderUi(m_frame);
-            }
-        }
+        m_frame.renderPass({.clear_color = clear_color, .clear_depth = 1.0f},
+                           [&](RenderPassRecording& pass)
+                           {
+                               m_rendered_backbuffer = true;
+                               draw(pass);
+                               if (pass)
+                               {
+                                   m_renderer.renderUi(m_frame);
+                               }
+                           });
     }
 
     void RenderContext::renderToTexture(RenderTargetHandle target, const ClearColorValue& clear_color,

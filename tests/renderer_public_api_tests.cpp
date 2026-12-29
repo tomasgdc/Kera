@@ -854,6 +854,15 @@ namespace
     static_assert(!std::is_copy_constructible_v<kera::RenderPassRecording>);
 }
 
+template <typename T>
+concept HasExplicitPassBegin = requires(T& frame) { frame.beginRenderPass(); };
+
+template <typename T>
+concept HasExplicitPassEnd = requires(T& pass) { pass.end(); };
+
+static_assert(!HasExplicitPassBegin<kera::Frame>);
+static_assert(!HasExplicitPassEnd<kera::RenderPassRecording>);
+
 TEST(KeraRendererPublicApi, RecordsTypedCommandsAndRejectsInvalidOrder)
 {
     RecordingTrace trace;
@@ -862,21 +871,22 @@ TEST(KeraRendererPublicApi, RecordsTypedCommandsAndRejectsInvalidOrder)
     auto frame = renderer.beginFrame();
     ASSERT_TRUE(frame);
     EXPECT_FALSE(renderer.beginFrame());
-    auto pass = frame.beginRenderPass();
-    EXPECT_FALSE(frame.submit());
-    EXPECT_FALSE(frame.beginRenderPass());
-    EXPECT_FALSE(pass.bindDescriptorSet({6, 1}));
-    EXPECT_FALSE(pass.drawIndexed(3));
-    EXPECT_TRUE(pass.bindPipeline({4, 1}));
-    EXPECT_FALSE(pass.drawIndexed(3));
-    EXPECT_TRUE(pass.bindVertexBuffer(kVertices));
-    EXPECT_TRUE(pass.bindIndexBuffer(kIndices));
-    renderer.bindPipeline(frame, {5, 1});
-    EXPECT_TRUE(pass.bindDescriptorSet({6, 1}));
-    EXPECT_TRUE(pass.drawIndexed(kIndices.count));
-    EXPECT_TRUE(pass.end());
-    EXPECT_FALSE(pass.end());
-    EXPECT_FALSE(pass.drawIndexed(3));
+    const bool recorded = frame.renderPass(
+        [&](auto& pass)
+        {
+            EXPECT_FALSE(frame.submit());
+            EXPECT_FALSE(frame.renderPass([](auto&) { FAIL(); }));
+            EXPECT_FALSE(pass.bindDescriptorSet({6, 1}));
+            EXPECT_FALSE(pass.drawIndexed(3));
+            EXPECT_TRUE(pass.bindPipeline({4, 1}));
+            EXPECT_FALSE(pass.drawIndexed(3));
+            EXPECT_TRUE(pass.bindVertexBuffer(kVertices));
+            EXPECT_TRUE(pass.bindIndexBuffer(kIndices));
+            renderer.bindPipeline(frame, {5, 1});
+            EXPECT_TRUE(pass.bindDescriptorSet({6, 1}));
+            EXPECT_TRUE(pass.drawIndexed(kIndices.count));
+        });
+    EXPECT_TRUE(recorded);
     EXPECT_TRUE(frame.submit());
     EXPECT_FALSE(frame.submit());
     EXPECT_EQ(trace.calls, "FBPVIPSDEX");
@@ -899,7 +909,7 @@ TEST(KeraRendererPublicApi, ScopesTargetAndBackbufferPassesAndRejectsStaleViews)
     EXPECT_TRUE(frame.renderPass([](auto& pass) { EXPECT_FALSE(pass.drawIndexed(3)); }));
     EXPECT_TRUE(frame.submit());
     auto next = renderer.beginFrame();
-    EXPECT_FALSE(copy.beginRenderPass());
+    EXPECT_FALSE(copy.renderPass([](auto&) { FAIL(); }));
     EXPECT_FALSE(copy.submit());
     kera::FrameHandle raw = next;
     renderer.beginRenderPass(raw, {.clear_depth = 1.0f});
@@ -948,15 +958,20 @@ TEST(KeraRendererPublicApi, AttachmentAndScopedPassBoundariesAreExclusive)
     kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&trace), &api);
     auto frame = renderer.beginFrame();
     ASSERT_TRUE(renderer.beginAttachmentRendering(frame, {}));
-    EXPECT_FALSE(frame.beginRenderPass());
+    EXPECT_FALSE(frame.renderPass([](auto&) { FAIL(); }));
     EXPECT_FALSE(frame.submit());
     ASSERT_TRUE(renderer.endAttachmentRendering(frame));
-    auto first = frame.beginRenderPass();
-    EXPECT_FALSE(renderer.beginAttachmentRendering(frame, {}));
+    const bool recorded = frame.renderPass(
+        [&](auto& first)
+        {
+            EXPECT_FALSE(renderer.beginAttachmentRendering(frame, {}));
+            renderer.endRenderPass(frame);
+            renderer.beginRenderPass(frame, {.clear_depth = 1.0f});
+            EXPECT_FALSE(first.bindPipeline({5, 1}));
+        });
+    EXPECT_TRUE(recorded);
+    EXPECT_FALSE(frame.submit());
     renderer.endRenderPass(frame);
-    auto second = frame.beginRenderPass();
-    EXPECT_FALSE(first.end());
-    EXPECT_TRUE(second.end());
     EXPECT_TRUE(frame.submit());
     EXPECT_EQ(trace.calls, "FAZBEBEX");
 }
