@@ -32,9 +32,10 @@ namespace kera
         /// The context renders the UI overlay after @p draw returns and before the pass ends.
         void recordBackbuffer(const ClearColorValue& clear_color,
                               const std::function<void(RenderPassRecording&)>& draw);
-        void renderToBackbuffer(const ClearColorValue& clear_color, const std::function<void(FrameHandle)>& draw);
-        void renderToTexture(RenderTargetHandle target, const ClearColorValue& clear_color,
-                             const std::function<void(FrameHandle)>& draw);
+
+        /// Records an offscreen pass without drawing the UI overlay.
+        void recordTexture(RenderTargetHandle target, const ClearColorValue& clear_color,
+                           const std::function<void(RenderPassRecording&)>& draw);
 
     private:
         Renderer& m_renderer;

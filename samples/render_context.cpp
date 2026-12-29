@@ -10,12 +10,6 @@ namespace kera
 
     RenderContext::RenderContext(Renderer& renderer, Frame frame) : m_renderer(renderer), m_frame(frame) {}
 
-    void RenderContext::renderToBackbuffer(const ClearColorValue& clear_color,
-                                           const std::function<void(FrameHandle)>& draw)
-    {
-        recordBackbuffer(clear_color, [&](RenderPassRecording&) { draw(m_frame); });
-    }
-
     void RenderContext::recordBackbuffer(const ClearColorValue& clear_color,
                                          const std::function<void(RenderPassRecording&)>& draw)
     {
@@ -37,17 +31,16 @@ namespace kera
                            });
     }
 
-    void RenderContext::renderToTexture(RenderTargetHandle target, const ClearColorValue& clear_color,
-                                        const std::function<void(FrameHandle)>& draw)
+    void RenderContext::recordTexture(RenderTargetHandle target, const ClearColorValue& clear_color,
+                                      const std::function<void(RenderPassRecording&)>& draw)
     {
         if (!target.isValid())
         {
-            sampleLogWarning("renderToTexture received an invalid render target.");
+            sampleLogWarning("recordTexture received an invalid render target.");
             return;
         }
 
-        m_frame.renderPass(target, {.clear_color = clear_color, .clear_depth = 1.0f},
-                           [&](RenderPassRecording&) { draw(m_frame); });
+        m_frame.renderPass(target, {.clear_color = clear_color, .clear_depth = 1.0f}, draw);
     }
 
 }  // namespace kera

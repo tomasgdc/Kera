@@ -486,7 +486,7 @@ namespace kera
             active_sample.render(context);
             if (!context.hasRenderedBackbuffer())
             {
-                context.renderToBackbuffer(active_sample.getClearColor(), [](FrameHandle) {});
+                context.recordBackbuffer(active_sample.getClearColor(), [](RenderPassRecording&) {});
             }
 
             if (!frame.submit())

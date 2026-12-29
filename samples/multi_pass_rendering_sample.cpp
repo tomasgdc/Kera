@@ -2417,9 +2417,9 @@ namespace kera
                 m_initialized = false;
                 return;
             }
-            context.renderToBackbuffer(
+            context.recordBackbuffer(
                 getClearColor(),
-                [this](FrameHandle frame)
+                [this](RenderPassRecording& pass)
                 {
                     const bool show_shadow_map = m_active_config.shadows_enabled && m_active_config.preview_shadow_map;
                     const bool show_shadow_inset =
@@ -2442,11 +2442,9 @@ namespace kera
                         : show_shadow_comparison ? m_attachment_resources.shadow_comparison_descriptor_set
                         : show_msaa_comparison   ? m_attachment_resources.msaa_comparison_descriptor_set
                                                  : m_attachment_resources.composite_descriptor_set;
-                    m_renderer.bindPipeline(frame, pipeline);
-                    m_renderer.bindVertexBuffer(frame, 0, m_fullscreen_vertex_buffer);
-                    m_renderer.bindIndexBuffer(frame, m_fullscreen_index_buffer);
-                    m_renderer.bindDescriptorSet(frame, pipeline, descriptor_set);
-                    m_renderer.drawIndexed(frame, m_fullscreen_index_buffer.count);
+                    pass.bindPipeline(pipeline);
+                    pass.bindDescriptorSet(descriptor_set);
+                    pass.draw(IndexedMesh{m_fullscreen_vertex_buffer, m_fullscreen_index_buffer});
                 });
             if (!endPerformanceTimingScope(context.frame(), AttachmentPassTimingScope::BACKBUFFER_COMPOSITE))
             {
