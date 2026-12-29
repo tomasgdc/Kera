@@ -55,7 +55,12 @@ namespace kera
         bool loadIblEnvironmentResources();
         bool createFullscreenGeometry();
         bool recreateRenderResources(Extent2D extent);
-        bool createPipelinesAndDescriptors();
+        bool createMeshPipeline();
+        bool createDisplayPipeline();
+        bool createSkyboxPipeline();
+        HelmetUniforms frameUniforms() const;
+        void setEnvironmentLighting(HelmetUniforms& uniforms) const;
+        void drawScene(RenderPassRecording& pass, FrameHandle frame);
         void destroyRenderResources();
         void destroyLoadedResources();
 

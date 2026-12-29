@@ -29,11 +29,46 @@ namespace
         glm::vec4 color_intensity;
     };
 
+    constexpr uint32_t kLightCount = 64;
+
     struct LightingUniforms
     {
         glm::vec4 ambient_time_light_count;
-        std::array<LightData, 64> lights;
+        std::array<LightData, kLightCount> lights;
     };
+
+    struct ScreenLight
+    {
+        glm::vec2 position;
+        float radius;
+        glm::vec3 color;
+        float intensity;
+    };
+
+    ScreenLight animatedLight(uint32_t i, float time)
+    {
+        const float column = static_cast<float>(i % 8);
+        const float row = static_cast<float>(i / 8);
+        const float phase = static_cast<float>(i) * 0.41f;
+        const float radius = 0.13f + 0.035f * std::sin(time + phase);
+        const float center_x = 0.12f + column * 0.11f;
+        const float center_y = 0.15f + row * 0.10f;
+        const float x = center_x + 0.055f * std::cos(time * 0.9f + phase);
+        const float y = center_y + 0.045f * std::sin(time * 1.2f + phase);
+
+        const glm::vec3 color(0.55f + 0.45f * std::sin(phase), 0.55f + 0.45f * std::sin(phase + 2.1f),
+                              0.55f + 0.45f * std::sin(phase + 4.2f));
+        const float intensity = 0.75f + 0.2f * std::sin(time + phase);
+        return {{x, y}, radius, color, intensity};
+    }
+
+    LightData packLight(const ScreenLight& light)
+    {
+        return {
+            .position_radius = glm::vec4(light.position, light.radius, 0.0f),
+            .color_intensity = glm::vec4(light.color, light.intensity),
+        };
+    }
 }
 
 KERA_STRUCT(GeometryUniforms,
@@ -71,6 +106,21 @@ namespace kera
             constexpr const char* kSceneSampler = "sceneSampler";
         }  // namespace manyLightsShader
 
+        glm::mat4 animatedTransform(uint32_t i, float angle_radians)
+        {
+            const float x = (static_cast<float>(i % 15) - 7.0f) * 0.62f;
+            const float y = (static_cast<float>(i / 15) - 3.5f) * 0.62f;
+            const float phase = static_cast<float>(i) * 0.37f;
+            const float bob = std::sin(angle_radians * 1.8f + phase) * 0.08f;
+            const float drift = std::cos(angle_radians * 1.1f + phase) * 0.05f;
+            const float spin = angle_radians * (0.55f + 0.02f * static_cast<float>(i % 7)) + phase;
+            const float scale = 0.58f + 0.08f * std::sin(angle_radians + phase);
+
+            glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(x + drift, y + bob, 0.0f));
+            model = glm::rotate(model, spin, glm::vec3(0.0f, 0.0f, 1.0f));
+            model = glm::scale(model, glm::vec3(scale, scale, 1.0f));
+            return model;
+        }
     }  // namespace
 
     InstancedTriangleManyLightsSample::InstancedTriangleManyLightsSample(Renderer& renderer)
@@ -252,10 +302,10 @@ namespace kera
             }
         }
 
-        return createPipelinesAndDescriptors();
+        return createGeometryPipeline() && createLightingPipeline();
     }
 
-    bool InstancedTriangleManyLightsSample::createPipelinesAndDescriptors()
+    bool InstancedTriangleManyLightsSample::createGeometryPipeline()
     {
         const VertexInputLayout geometry_vertex_input = VertexInputLayoutBuilder{}
                                                             .vertex<InstancedVertex>("vertex")
@@ -281,19 +331,22 @@ namespace kera
 
         m_geometry_descriptor_set = m_renderer.createDescriptorSet(m_geometry_pipeline);
 
-        if (!m_geometry_descriptor_set.isValid() ||
-            !checkDescriptorUpdate(
-                m_renderer.updateDescriptors(m_geometry_descriptor_set)
-                    .uniform<GeometryUniforms>(manyLightsShader::kGeometryParams, m_geometry_uniform_buffer)))
+        if (!m_geometry_descriptor_set.isValid())
         {
             return false;
         }
 
-        const VertexInputLayout lighting_vertex_input = vertexLayout<FullscreenTriangleVertex>();
+        auto writer = m_renderer.updateDescriptors(m_geometry_descriptor_set);
+        writer.uniform<GeometryUniforms>(manyLightsShader::kGeometryParams, m_geometry_uniform_buffer);
 
+        return checkDescriptorUpdate(writer);
+    }
+
+    bool InstancedTriangleManyLightsSample::createLightingPipeline()
+    {
         const auto lighting_pipeline = m_renderer.createPipeline({
             .shader_program = m_lighting_shader_program,
-            .vertex_input = lighting_vertex_input,
+            .vertex_input = vertexLayout<FullscreenTriangleVertex>(),
             .cull_mode = ECullModeKind::NONE,
         });
 
@@ -312,11 +365,12 @@ namespace kera
             return false;
         }
 
-        return checkDescriptorUpdate(
-            m_renderer.updateDescriptors(m_lighting_descriptor_set)
-                .uniform<LightingUniforms>(manyLightsShader::kLightingParams, m_lighting_uniform_buffer)
-                .sampledImage(manyLightsShader::kSceneTexture, m_scene_texture)
-                .sampler(manyLightsShader::kSceneSampler, m_scene_sampler));
+        auto writer = m_renderer.updateDescriptors(m_lighting_descriptor_set);
+        writer.uniform<LightingUniforms>(manyLightsShader::kLightingParams, m_lighting_uniform_buffer);
+        writer.sampledImage(manyLightsShader::kSceneTexture, m_scene_texture);
+        writer.sampler(manyLightsShader::kSceneSampler, m_scene_sampler);
+
+        return checkDescriptorUpdate(writer);
     }
 
     void InstancedTriangleManyLightsSample::resize(Extent2D extent)
@@ -341,10 +395,9 @@ namespace kera
         }
 
         m_elapsed_time += delta_time;
-        const float angle_radians = m_elapsed_time;
-        updateInstances(angle_radians);
+        updateInstances(m_elapsed_time);
         updateGeometryUniforms();
-        updateLightingUniforms(angle_radians);
+        updateLightingUniforms();
     }
 
     void InstancedTriangleManyLightsSample::updateInstances(float angle_radians)
@@ -359,18 +412,7 @@ namespace kera
         TriangleInstance* data = static_cast<TriangleInstance*>(mapped_data);
         for (uint32_t i = 0; i < m_instance_count; ++i)
         {
-            const float x = (static_cast<float>(i % 15) - 7.0f) * 0.62f;
-            const float y = (static_cast<float>(i / 15) - 3.5f) * 0.62f;
-            const float phase = static_cast<float>(i) * 0.37f;
-            const float bob = std::sin(angle_radians * 1.8f + phase) * 0.08f;
-            const float drift = std::cos(angle_radians * 1.1f + phase) * 0.05f;
-            const float spin = angle_radians * (0.55f + 0.02f * static_cast<float>(i % 7)) + phase;
-            const float scale = 0.58f + 0.08f * std::sin(angle_radians + phase);
-
-            glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(x + drift, y + bob, 0.0f));
-            model = glm::rotate(model, spin, glm::vec3(0.0f, 0.0f, 1.0f));
-            model = glm::scale(model, glm::vec3(scale, scale, 1.0f));
-            data[i].model_matrix = model;
+            data[i].model_matrix = animatedTransform(i, angle_radians);
         }
 
         m_renderer.unmapBuffer(m_instance_buffer);
@@ -396,7 +438,7 @@ namespace kera
         m_renderer.unmapBuffer(m_geometry_uniform_buffer);
     }
 
-    void InstancedTriangleManyLightsSample::updateLightingUniforms(float angle_radians)
+    void InstancedTriangleManyLightsSample::updateLightingUniforms()
     {
         void* mapped_data = nullptr;
         if (!m_renderer.mapBuffer(m_lighting_uniform_buffer, &mapped_data))
@@ -406,23 +448,12 @@ namespace kera
         }
 
         LightingUniforms* uniforms = static_cast<LightingUniforms*>(mapped_data);
-        uniforms->ambient_time_light_count = glm::vec4(0.08f, angle_radians, static_cast<float>(kLightCount), 0.0f);
+        uniforms->ambient_time_light_count = glm::vec4(0.08f, m_elapsed_time, static_cast<float>(kLightCount), 0.0f);
 
         for (uint32_t i = 0; i < kLightCount; ++i)
         {
-            const float ring = static_cast<float>(i % 8);
-            const float row = static_cast<float>(i / 8);
-            const float phase = static_cast<float>(i) * 0.41f;
-            const float radius = 0.13f + 0.035f * std::sin(angle_radians + phase);
-            const float center_x = 0.12f + ring * 0.11f;
-            const float center_y = 0.15f + row * 0.10f;
-            const float x = center_x + 0.055f * std::cos(angle_radians * 0.9f + phase);
-            const float y = center_y + 0.045f * std::sin(angle_radians * 1.2f + phase);
-
-            const glm::vec3 color(0.55f + 0.45f * std::sin(phase + 0.0f), 0.55f + 0.45f * std::sin(phase + 2.1f),
-                                  0.55f + 0.45f * std::sin(phase + 4.2f));
-            uniforms->lights[i].position_radius = glm::vec4(x, y, radius, 0.0f);
-            uniforms->lights[i].color_intensity = glm::vec4(color, 0.75f + 0.2f * std::sin(angle_radians + phase));
+            const auto light = animatedLight(i, m_elapsed_time);
+            uniforms->lights[i] = packLight(light);
         }
 
         m_renderer.unmapBuffer(m_lighting_uniform_buffer);
@@ -442,6 +473,7 @@ namespace kera
             return;
         }
 
+        // Render the grid once, then apply all lights to the resulting image.
         context.recordTexture(m_scene_render_target, {0.0f, 0.0f, 0.0f, 1.0f},
                               [this](RenderPassRecording& pass)
                               {

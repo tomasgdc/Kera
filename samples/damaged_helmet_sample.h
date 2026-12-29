@@ -51,7 +51,10 @@ namespace kera
         bool loadGltfModelResources();
         bool createFullscreenGeometry();
         bool recreateRenderResources(Extent2D extent);
-        bool createPipelinesAndDescriptors();
+        bool createMeshPipeline();
+        bool createDisplayPipeline();
+        HelmetUniforms frameUniforms() const;
+        void drawScene(RenderPassRecording& pass, FrameHandle frame);
         void destroyRenderResources();
         void destroyLoadedResources();
 

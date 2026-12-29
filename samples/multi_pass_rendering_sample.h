@@ -145,10 +145,7 @@ namespace kera
         bool buildAttachmentResources(Extent2D extent, KeraAttachmentSampleCount sample_count,
                                       const AttachmentPlaygroundConfig& config, AttachmentPipelines& pipelines,
                                       AttachmentResources& resources);
-        bool createSceneDescriptor(const AttachmentPipelines& pipelines, AttachmentResources& resources);
-        bool createMsaaReferenceSceneDescriptor(const AttachmentPipelines& pipelines, AttachmentResources& resources);
-        bool createShadowComparisonSceneDescriptor(const AttachmentPipelines& pipelines,
-                                                   AttachmentResources& resources);
+        bool bindSceneShadow(DescriptorSetHandle& set, GraphicsPipelineHandle pipeline, TextureHandle shadow);
         bool createSponzaSceneSets(uint32_t slot_count, GraphicsPipelineHandle pipeline,
                                    std::vector<DescriptorSetHandle>& sets,
                                    const std::vector<BufferHandle>& uniform_buffers, TextureHandle shadow_texture);

@@ -23,6 +23,37 @@ namespace kera
             constexpr const char* kGlobalParams = "globalParams";
         }  // namespace instancedTriangleShader
 
+        glm::vec3 gridPosition(uint32_t index)
+        {
+            const float x = (static_cast<float>(index % 10) - 4.5f) * 0.9f;
+            const float y = (static_cast<float>(index / 10) - 2.0f) * 0.8f;
+            return {x, y, 0.0f};
+        }
+
+        InstancedTriangleUniforms cameraUniforms(float rotation_angle)
+        {
+            const float angle_radians = glm::radians(rotation_angle);
+            const float time_factor = std::sin(angle_radians * 0.5f) * 0.05f;
+            InstancedTriangleUniforms uniforms{};
+            uniforms.view =
+                glm::lookAt(glm::vec3(0.0f, 0.0f, -7.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+            uniforms.projection = glm::perspective(glm::radians(45.0f), 16.0f / 9.0f, 0.1f, 100.0f) *
+                                  glm::scale(glm::mat4(1.0f), glm::vec3(1.0f + time_factor, 1.0f, 1.0f));
+            return uniforms;
+        }
+        glm::mat4 animatedTransform(uint32_t i, float angle_radians)
+        {
+            const float phase = static_cast<float>(i) * 0.31f;
+            const float bob = std::sin(angle_radians * 2.0f + phase) * 0.16f;
+            const float drift = std::cos(angle_radians * 1.3f + phase) * 0.08f;
+            const float spin = angle_radians + phase;
+            const float scale = 0.78f + 0.08f * std::sin(angle_radians * 1.7f + phase);
+
+            glm::mat4 model = glm::translate(glm::mat4(1.0f), gridPosition(i) + glm::vec3(drift, bob, 0.0f));
+            model = glm::rotate(model, spin, glm::vec3(0.0f, 0.0f, 1.0f));
+            model = glm::scale(model, glm::vec3(scale, scale, 1.0f));
+            return model;
+        }
     }  // namespace
 
     InstancedTriangleSample::InstancedTriangleSample(Renderer& renderer)
@@ -81,19 +112,22 @@ namespace kera
         std::vector<uint16_t> indices = {0, 1, 2};
 
         m_vertex_buffer = m_renderer.createVertexBuffer(vertices).handle;
-        if (!m_vertex_buffer.isValid()) return false;
-        m_index_buffer = m_renderer.createIndexBuffer(indices);
+        if (!m_vertex_buffer.isValid())
+        {
+            return false;
+        }
 
-        if (!m_index_buffer.isValid()) return false;
+        m_index_buffer = m_renderer.createIndexBuffer(indices);
+        if (!m_index_buffer.isValid())
+        {
+            return false;
+        }
 
         m_instance_count = 50;
         std::vector<TriangleInstance> instance_data(m_instance_count);
         for (uint32_t i = 0; i < m_instance_count; ++i)
         {
-            const float x = (static_cast<float>(i % 10) - 4.5f) * 0.9f;
-            const float y = (static_cast<float>(i / 10) - 2.0f) * 0.8f;
-            const float z = 0.0f;
-            instance_data[i].model_matrix = glm::translate(glm::mat4(1.0f), glm::vec3(x, y, z));
+            instance_data[i].model_matrix = glm::translate(glm::mat4(1.0f), gridPosition(i));
         }
 
         m_instance_buffer = m_renderer.createVertexBuffer(instance_data).handle;
@@ -125,7 +159,12 @@ namespace kera
 
         m_pipeline = *pipeline;
 
-        KeraUniformRingBufferInfo ring_info = m_renderer.getUniformRingBufferInfo(m_uniform_buffer.handle);
+        return createUniformSets();
+    }
+
+    bool InstancedTriangleSample::createUniformSets()
+    {
+        const auto ring_info = m_renderer.getUniformRingBufferInfo(m_uniform_buffer.handle);
 
         m_uniform_descriptor_sets.clear();
         m_uniform_descriptor_sets.reserve(ring_info.slot_count);
@@ -138,13 +177,15 @@ namespace kera
                 return false;
             }
 
-            if (!checkDescriptorUpdate(
-                    m_renderer.updateDescriptors(descriptor_set)
-                        .uniformSlot(instancedTriangleShader::kGlobalParams, m_uniform_buffer, slot)))
+            m_uniform_descriptor_sets.push_back(descriptor_set);
+
+            auto writer = m_renderer.updateDescriptors(descriptor_set);
+            writer.uniformSlot(instancedTriangleShader::kGlobalParams, m_uniform_buffer, slot);
+
+            if (!checkDescriptorUpdate(writer))
             {
                 return false;
             }
-            m_uniform_descriptor_sets.push_back(descriptor_set);
         }
 
         return true;
@@ -160,32 +201,48 @@ namespace kera
 
         const float angle_radians = glm::radians(m_rotation_angle);
         void* mapped_data = nullptr;
-        if (m_renderer.mapBuffer(m_instance_buffer, &mapped_data))
-        {
-            TriangleInstance* data = static_cast<TriangleInstance*>(mapped_data);
-
-            for (uint32_t i = 0; i < m_instance_count; ++i)
-            {
-                const float base_x = (static_cast<float>(i % 10) - 4.5f) * 0.9f;
-                const float base_y = (static_cast<float>(i / 10) - 2.0f) * 0.8f;
-                const float phase = static_cast<float>(i) * 0.31f;
-                const float bob = std::sin(angle_radians * 2.0f + phase) * 0.16f;
-                const float drift = std::cos(angle_radians * 1.3f + phase) * 0.08f;
-                const float spin = angle_radians + phase;
-                const float scale = 0.78f + 0.08f * std::sin(angle_radians * 1.7f + phase);
-
-                glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(base_x + drift, base_y + bob, 0.0f));
-                model = glm::rotate(model, spin, glm::vec3(0.0f, 0.0f, 1.0f));
-                model = glm::scale(model, glm::vec3(scale, scale, 1.0f));
-                data[i].model_matrix = model;
-            }
-
-            m_renderer.unmapBuffer(m_instance_buffer);
-        }
-        else
+        if (!m_renderer.mapBuffer(m_instance_buffer, &mapped_data))
         {
             sampleLogError("Failed to map instance buffer for update.");
+            return;
         }
+
+        TriangleInstance* data = static_cast<TriangleInstance*>(mapped_data);
+
+        for (uint32_t i = 0; i < m_instance_count; ++i)
+        {
+            data[i].model_matrix = animatedTransform(i, angle_radians);
+        }
+
+        m_renderer.unmapBuffer(m_instance_buffer);
+    }
+
+    DescriptorSetHandle InstancedTriangleSample::prepareUniforms(FrameHandle frame)
+    {
+        const auto uniforms = cameraUniforms(m_rotation_angle);
+        if (!m_renderer.uploadUniformBuffer(m_uniform_buffer, frame, uniforms))
+        {
+            sampleLogError("Failed to upload instanced triangle uniforms.");
+            return {};
+        }
+
+        const auto uniform_buffer_slot = m_renderer.getUniformRingBufferSlot(m_uniform_buffer.handle, frame);
+        if (uniform_buffer_slot >= m_uniform_descriptor_sets.size())
+        {
+            return {};
+        }
+
+        const auto uniform_descriptor_set = m_uniform_descriptor_sets[uniform_buffer_slot];
+        auto writer = m_renderer.updateDescriptors(uniform_descriptor_set, frame);
+        writer.uniform(instancedTriangleShader::kGlobalParams, m_uniform_buffer);
+
+        if (!checkDescriptorUpdate(writer))
+        {
+            sampleLogError("Failed to update instanced triangle uniform descriptor.");
+            return {};
+        }
+
+        return uniform_descriptor_set;
     }
 
     void InstancedTriangleSample::render(RenderContext& context)
@@ -197,41 +254,22 @@ namespace kera
             return;
         }
 
-        context.recordBackbuffer(
-            getClearColor(),
-            [this, frame = context.frame()](RenderPassRecording& pass)
-            {
-                const float angle_radians = glm::radians(m_rotation_angle);
-                const float time_factor = std::sin(angle_radians * 0.5f) * 0.05f;
-                Uniforms uniforms{};
-                uniforms.view =
-                    glm::lookAt(glm::vec3(0.0f, 0.0f, -7.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-                uniforms.projection = glm::perspective(glm::radians(45.0f), 16.0f / 9.0f, 0.1f, 100.0f) *
-                                      glm::scale(glm::mat4(1.0f), glm::vec3(1.0f + time_factor, 1.0f, 1.0f));
-                if (!m_renderer.uploadUniformBuffer(m_uniform_buffer, frame, uniforms))
-                {
-                    sampleLogError("Failed to upload instanced triangle uniforms.");
-                    return;
-                }
+        const auto uniform_descriptor_set = prepareUniforms(context.frame());
+        if (!uniform_descriptor_set.isValid())
+        {
+            return;
+        }
 
-                uint32_t uniform_buffer_slot = m_renderer.getUniformRingBufferSlot(m_uniform_buffer.handle, frame);
-                if (uniform_buffer_slot >= m_uniform_descriptor_sets.size()) return;
-
-                DescriptorSetHandle uniform_descriptor_set = m_uniform_descriptor_sets[uniform_buffer_slot];
-                if (!checkDescriptorUpdate(m_renderer.updateDescriptors(uniform_descriptor_set, frame)
-                                               .uniform(instancedTriangleShader::kGlobalParams, m_uniform_buffer)))
-                {
-                    sampleLogError("Failed to update instanced triangle uniform descriptor.");
-                    return;
-                }
-
-                pass.bindPipeline(m_pipeline);
-                pass.bindVertexBuffer(m_vertex_buffer);
-                pass.bindVertexBuffer(m_instance_buffer, 1);
-                pass.bindIndexBuffer(m_index_buffer);
-                pass.bindDescriptorSet(uniform_descriptor_set);
-                pass.drawIndexed(m_index_buffer.count, m_instance_count);
-            });
+        context.recordBackbuffer(getClearColor(),
+                                 [this, uniform_descriptor_set](RenderPassRecording& pass)
+                                 {
+                                     pass.bindPipeline(m_pipeline);
+                                     pass.bindVertexBuffer(m_vertex_buffer);
+                                     pass.bindVertexBuffer(m_instance_buffer, 1);
+                                     pass.bindIndexBuffer(m_index_buffer);
+                                     pass.bindDescriptorSet(uniform_descriptor_set);
+                                     pass.drawIndexed(m_index_buffer.count, m_instance_count);
+                                 });
     }
 
     void InstancedTriangleSample::cleanup()

@@ -614,10 +614,25 @@ namespace kera
 
     bool MultiPassRenderingSample::initializeResources()
     {
-        if (!createShaderPrograms()) return false;
-        if (!loadSponzaSceneIfAvailable()) return false;
-        if (!createGeometry()) return false;
-        if (!createPipelines()) return false;
+        if (!createShaderPrograms())
+        {
+            return false;
+        }
+
+        if (!loadSponzaSceneIfAvailable())
+        {
+            return false;
+        }
+
+        if (!createGeometry())
+        {
+            return false;
+        }
+
+        if (!createPipelines())
+        {
+            return false;
+        }
         return applyAttachmentConfiguration(m_renderer.getDrawableExtent(), m_active_config, false);
     }
 
@@ -700,6 +715,7 @@ namespace kera
         m_sponza_scene_uniform_buffers.reserve(m_sponza_scene.draw_count);
         m_sponza_shadow_diagnostic_uniform_buffers.reserve(m_sponza_scene.draw_count);
         m_sponza_shadow_uniform_buffers.reserve(m_sponza_scene.draw_count);
+
         for (uint32_t draw_index = 0; draw_index < m_sponza_scene.draw_count; ++draw_index)
         {
             m_sponza_scene_uniform_buffers.push_back(
@@ -747,15 +763,15 @@ namespace kera
         {
             return false;
         }
-        m_scene_index_buffer = m_renderer.createIndexBuffer(scene_indices, stringView("Multi-Pass Scene Index Buffer"));
 
+        m_scene_index_buffer = m_renderer.createIndexBuffer(scene_indices, stringView("Multi-Pass Scene Index Buffer"));
         if (!m_scene_index_buffer.isValid())
         {
             return false;
         }
+
         m_fullscreen_vertex_buffer =
             m_renderer.createVertexBuffer(fullscreen_vertices, stringView("Multi-Pass Fullscreen Vertex Buffer"));
-
         if (!m_fullscreen_vertex_buffer.isValid())
         {
             return false;
@@ -970,34 +986,16 @@ namespace kera
         return applyAttachmentConfiguration(extent, m_active_config, false);
     }
 
-    bool MultiPassRenderingSample::createSceneDescriptor(const AttachmentPipelines& pipelines,
-                                                         AttachmentResources& resources)
+    bool MultiPassRenderingSample::bindSceneShadow(DescriptorSetHandle& set, GraphicsPipelineHandle pipeline,
+                                                   TextureHandle shadow)
     {
-        resources.scene_descriptor_set = m_renderer.createDescriptorSet(pipelines.scene);
-        return resources.scene_descriptor_set.isValid() &&
-               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.scene_descriptor_set)
-                                         .sampledImage("shadowTexture", resources.shadow)
-                                         .sampler("shadowSampler", m_scene_sampler));
-    }
+        set = m_renderer.createDescriptorSet(pipeline);
+        if (!set.isValid()) return false;
 
-    bool MultiPassRenderingSample::createMsaaReferenceSceneDescriptor(const AttachmentPipelines& pipelines,
-                                                                      AttachmentResources& resources)
-    {
-        resources.msaa_reference_scene_descriptor_set = m_renderer.createDescriptorSet(pipelines.msaa_reference_scene);
-        return resources.msaa_reference_scene_descriptor_set.isValid() &&
-               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.msaa_reference_scene_descriptor_set)
-                                         .sampledImage("shadowTexture", resources.shadow)
-                                         .sampler("shadowSampler", m_scene_sampler));
-    }
-
-    bool MultiPassRenderingSample::createShadowComparisonSceneDescriptor(const AttachmentPipelines& pipelines,
-                                                                         AttachmentResources& resources)
-    {
-        resources.shadow_comparison_scene_descriptor_set = m_renderer.createDescriptorSet(pipelines.scene);
-        return resources.shadow_comparison_scene_descriptor_set.isValid() &&
-               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.shadow_comparison_scene_descriptor_set)
-                                         .sampledImage("shadowTexture", resources.shadow_comparison_reference)
-                                         .sampler("shadowSampler", m_scene_sampler));
+        auto writer = m_renderer.updateDescriptors(set);
+        writer.sampledImage("shadowTexture", shadow);
+        writer.sampler("shadowSampler", m_scene_sampler);
+        return checkDescriptorUpdate(writer);
     }
 
     namespace
@@ -1033,7 +1031,11 @@ namespace kera
             for (uint32_t slot = 0; slot < slot_count; ++slot)
             {
                 const auto set = m_renderer.createDescriptorSet(pipeline);
-                if (!set.isValid()) return false;
+                if (!set.isValid())
+                {
+                    return false;
+                }
+
                 sets.push_back(set);
 
                 auto writer = m_renderer.updateDescriptors(set);
@@ -1058,14 +1060,22 @@ namespace kera
             for (uint32_t slot = 0; slot < slot_count; ++slot)
             {
                 const auto set = m_renderer.createDescriptorSet(pipeline);
-                if (!set.isValid()) return false;
+                if (!set.isValid())
+                {
+                    return false;
+                }
+
                 sets.push_back(set);
 
                 auto writer = m_renderer.updateDescriptors(set);
                 writer.uniformSlot<SponzaShadowUniforms>(multiPassSponzaShader::kShadowParams,
                                                          m_sponza_shadow_uniform_buffers[draw_index], slot);
+
                 bindShadowMask(writer, draw);
-                if (!checkDescriptorUpdate(writer)) return false;
+                if (!checkDescriptorUpdate(writer))
+                {
+                    return false;
+                }
             }
         }
         return true;
@@ -1103,6 +1113,7 @@ namespace kera
         bool success = true;
         success &= createSponzaSceneSets(slot_count, pipelines.sponza_scene, resources.sponza_scene_descriptor_sets,
                                          m_sponza_scene_uniform_buffers, resources.shadow);
+
         success &= createSponzaSceneSets(slot_count, pipelines.sponza_scene_double_sided,
                                          resources.sponza_scene_double_sided_descriptor_sets,
                                          m_sponza_scene_uniform_buffers, resources.shadow);
@@ -1142,57 +1153,81 @@ namespace kera
         return success;
     }
 
+    namespace
+    {
+        void bindSceneColor(DescriptorSetWriter& writer, TextureHandle color, SamplerHandle sampler)
+        {
+            writer.sampledImage("sceneTexture", color);
+            writer.sampler("sceneSampler", sampler);
+        }
+
+        void bindShadowPreview(DescriptorSetWriter& writer, TextureHandle shadow, SamplerHandle sampler)
+        {
+            writer.sampledImage("shadowPreviewTexture", shadow);
+            writer.sampler("shadowPreviewSampler", sampler);
+        }
+    }  // namespace
+
     bool MultiPassRenderingSample::createCompositeDescriptor(AttachmentResources& resources)
     {
-        resources.composite_descriptor_set = m_renderer.createDescriptorSet(m_composite_pipeline);
-        return resources.composite_descriptor_set.isValid() &&
-               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.composite_descriptor_set)
-                                         .sampledImage("sceneTexture", resources.scene)
-                                         .sampler("sceneSampler", m_scene_sampler));
+        auto& set = resources.composite_descriptor_set;
+        set = m_renderer.createDescriptorSet(m_composite_pipeline);
+        if (!set.isValid()) return false;
+
+        auto writer = m_renderer.updateDescriptors(set);
+        bindSceneColor(writer, resources.scene, m_scene_sampler);
+        return checkDescriptorUpdate(writer);
     }
 
     bool MultiPassRenderingSample::createShadowPreviewDescriptor(AttachmentResources& resources)
     {
-        resources.shadow_preview_descriptor_set = m_renderer.createDescriptorSet(m_shadow_preview_pipeline);
-        return resources.shadow_preview_descriptor_set.isValid() &&
-               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.shadow_preview_descriptor_set)
-                                         .sampledImage("shadowPreviewTexture", resources.shadow)
-                                         .sampler("shadowPreviewSampler", m_shadow_inset_sampler));
+        auto& set = resources.shadow_preview_descriptor_set;
+        set = m_renderer.createDescriptorSet(m_shadow_preview_pipeline);
+        if (!set.isValid()) return false;
+
+        auto writer = m_renderer.updateDescriptors(set);
+        bindShadowPreview(writer, resources.shadow, m_shadow_inset_sampler);
+        return checkDescriptorUpdate(writer);
     }
 
     bool MultiPassRenderingSample::createShadowInsetDescriptor(AttachmentResources& resources)
     {
-        resources.shadow_inset_descriptor_set = m_renderer.createDescriptorSet(m_shadow_inset_pipeline);
-        return resources.shadow_inset_descriptor_set.isValid() &&
-               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.shadow_inset_descriptor_set)
-                                         .sampledImage("sceneTexture", resources.scene)
-                                         .sampler("sceneSampler", m_scene_sampler)
-                                         .sampledImage("shadowPreviewTexture", resources.shadow)
-                                         .sampler("shadowPreviewSampler", m_shadow_inset_sampler));
+        auto& set = resources.shadow_inset_descriptor_set;
+        set = m_renderer.createDescriptorSet(m_shadow_inset_pipeline);
+        if (!set.isValid()) return false;
+
+        auto writer = m_renderer.updateDescriptors(set);
+        bindSceneColor(writer, resources.scene, m_scene_sampler);
+        bindShadowPreview(writer, resources.shadow, m_shadow_inset_sampler);
+        return checkDescriptorUpdate(writer);
     }
 
     bool MultiPassRenderingSample::createMsaaComparisonDescriptor(AttachmentResources& resources)
     {
-        resources.msaa_comparison_descriptor_set = m_renderer.createDescriptorSet(m_msaa_comparison_pipeline);
-        return resources.msaa_comparison_descriptor_set.isValid() &&
-               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.msaa_comparison_descriptor_set)
-                                         .sampledImage("sceneTexture", resources.scene)
-                                         .sampler("sceneSampler", m_shadow_inset_sampler)
-                                         .sampledImage("msaaReferenceTexture", resources.msaa_reference_scene)
-                                         .sampler("msaaReferenceSampler", m_shadow_inset_sampler));
+        auto& set = resources.msaa_comparison_descriptor_set;
+        set = m_renderer.createDescriptorSet(m_msaa_comparison_pipeline);
+        if (!set.isValid()) return false;
+
+        auto writer = m_renderer.updateDescriptors(set);
+        bindSceneColor(writer, resources.scene, m_shadow_inset_sampler);
+        writer.sampledImage("msaaReferenceTexture", resources.msaa_reference_scene);
+        writer.sampler("msaaReferenceSampler", m_shadow_inset_sampler);
+        return checkDescriptorUpdate(writer);
     }
 
     bool MultiPassRenderingSample::createShadowComparisonDescriptor(AttachmentResources& resources)
     {
-        resources.shadow_comparison_descriptor_set = m_renderer.createDescriptorSet(m_shadow_comparison_pipeline);
-        return resources.shadow_comparison_descriptor_set.isValid() &&
-               checkDescriptorUpdate(m_renderer.updateDescriptors(resources.shadow_comparison_descriptor_set)
-                                         .sampledImage("sceneTexture", resources.scene)
-                                         .sampler("sceneSampler", m_scene_sampler)
-                                         .sampledImage("shadowActiveTexture", resources.shadow_comparison_active_scene)
-                                         .sampler("shadowActiveSampler", m_shadow_inset_sampler)
-                                         .sampledImage("shadowReferenceTexture", resources.msaa_reference_scene)
-                                         .sampler("shadowReferenceSampler", m_shadow_inset_sampler));
+        auto& set = resources.shadow_comparison_descriptor_set;
+        set = m_renderer.createDescriptorSet(m_shadow_comparison_pipeline);
+        if (!set.isValid()) return false;
+
+        auto writer = m_renderer.updateDescriptors(set);
+        bindSceneColor(writer, resources.scene, m_scene_sampler);
+        writer.sampledImage("shadowActiveTexture", resources.shadow_comparison_active_scene);
+        writer.sampler("shadowActiveSampler", m_shadow_inset_sampler);
+        writer.sampledImage("shadowReferenceTexture", resources.msaa_reference_scene);
+        writer.sampler("shadowReferenceSampler", m_shadow_inset_sampler);
+        return checkDescriptorUpdate(writer);
     }
 
     bool MultiPassRenderingSample::createPassTexture(TextureHandle& target, Extent2D extent, KeraTextureFormat format,
@@ -1211,6 +1246,7 @@ namespace kera
                 .debug_name = stringView(name),
             },
             &error);
+
         if (!target.isValid())
         {
             logAttachmentFailure(std::string("Failed to create ") + name, error);
@@ -1228,6 +1264,7 @@ namespace kera
         {
             return false;
         }
+
         if (!createPassTexture(resources.msaa_reference_scene_depth, extent, KERA_TEXTURE_FORMAT_DEPTH32,
                                KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT, KERA_ATTACHMENT_SAMPLE_COUNT_1,
                                "Attachment Playground Diagnostic Reference Depth"))
@@ -1247,12 +1284,14 @@ namespace kera
         {
             return false;
         }
+
         if (!createPassTexture(resources.shadow_comparison_active_scene, extent, KERA_TEXTURE_FORMAT_RGBA8,
                                kSampledColorUsage, KERA_ATTACHMENT_SAMPLE_COUNT_1,
                                "Attachment Playground Shadow Comparison Active Colour"))
         {
             return false;
         }
+
         if (!createPassTexture(resources.shadow_comparison_active_scene_depth, extent, KERA_TEXTURE_FORMAT_DEPTH32,
                                KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT, sample_count,
                                "Attachment Playground Shadow Comparison Active Depth"))
@@ -1271,12 +1310,14 @@ namespace kera
         {
             return false;
         }
+
         if (!createPassTexture(resources.shadow_comparison_scene_msaa, extent, KERA_TEXTURE_FORMAT_RGBA8,
                                KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT, sample_count,
                                "Attachment Playground Shadow Comparison Reference MSAA Colour"))
         {
             return false;
         }
+
         return createPassTexture(resources.shadow_comparison_scene_depth, extent, KERA_TEXTURE_FORMAT_DEPTH32,
                                  KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT, sample_count,
                                  "Attachment Playground Shadow Comparison Reference MSAA Depth");
@@ -1304,10 +1345,12 @@ namespace kera
         {
             textures_ready = createComparisonTextures(extent, sample_count, needs_shadow_comparison, resources);
         }
+
         if (textures_ready && needs_msaa_reference)
         {
             textures_ready = createMsaaReferenceAttachmentPipelines(pipelines);
         }
+
         if (!textures_ready)
         {
             destroyAttachmentResources(resources);
@@ -1321,24 +1364,29 @@ namespace kera
         }
         else
         {
-            success = createSceneDescriptor(pipelines, resources);
+            success = bindSceneShadow(resources.scene_descriptor_set, pipelines.scene, resources.shadow);
             if (needs_msaa_reference)
             {
-                success &= createMsaaReferenceSceneDescriptor(pipelines, resources);
+                success &= bindSceneShadow(resources.msaa_reference_scene_descriptor_set,
+                                           pipelines.msaa_reference_scene, resources.shadow);
             }
+
             if (needs_shadow_comparison)
             {
-                success &= createShadowComparisonSceneDescriptor(pipelines, resources);
+                success &= bindSceneShadow(resources.shadow_comparison_scene_descriptor_set, pipelines.scene,
+                                           resources.shadow_comparison_reference);
             }
         }
 
         success &= createCompositeDescriptor(resources);
         success &= createShadowPreviewDescriptor(resources);
         success &= createShadowInsetDescriptor(resources);
+
         if (needs_msaa_reference)
         {
             success &= createMsaaComparisonDescriptor(resources);
         }
+
         if (needs_shadow_comparison)
         {
             success &= createShadowComparisonDescriptor(resources);
@@ -1361,6 +1409,7 @@ namespace kera
         {
             return false;
         }
+
         if (sample_count != KERA_ATTACHMENT_SAMPLE_COUNT_1)
         {
             if (!createPassTexture(resources.scene_msaa, extent, KERA_TEXTURE_FORMAT_RGBA8,
@@ -1370,12 +1419,14 @@ namespace kera
                 return false;
             }
         }
+
         if (!createPassTexture(resources.scene_depth, extent, KERA_TEXTURE_FORMAT_DEPTH32,
                                KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT, sample_count,
                                "Attachment Playground Scene Depth"))
         {
             return false;
         }
+
         return createPassTexture(resources.shadow, {shadow_resolution, shadow_resolution}, KERA_TEXTURE_FORMAT_DEPTH32,
                                  kSampledDepthUsage, KERA_ATTACHMENT_SAMPLE_COUNT_1,
                                  "Attachment Playground Shadow Map");
@@ -1820,6 +1871,7 @@ namespace kera
                 sampleLogInfo("ATTACHMENT_PERFORMANCE_SMOKE verified expected_count=" + std::to_string(expected_count) +
                               " observed_count=" + std::to_string(timing_frame.sample_count));
             }
+
             m_performance_smoke_reported = true;
             m_renderer.destroyGpuTimings(timing_frames);
             return;
@@ -2121,7 +2173,10 @@ namespace kera
 
     bool MultiPassRenderingSample::uploadSponzaUniforms(FrameHandle frame)
     {
-        if (!m_uses_sponza) return true;
+        if (!m_uses_sponza)
+        {
+            return true;
+        }
 
         const auto upload = [this, frame](BufferHandle buffer, const auto& uniforms)
         { return m_renderer.uploadUniformRingBuffer(buffer, frame, &uniforms, sizeof(uniforms)); };
@@ -2142,9 +2197,20 @@ namespace kera
             auto comparison = scene;
             comparison.view = camera_and_light.comparison_view;
 
-            if (!upload(m_sponza_scene_uniform_buffers[i], scene)) return false;
-            if (!upload(m_sponza_shadow_diagnostic_uniform_buffers[i], comparison)) return false;
-            if (!upload(m_sponza_shadow_uniform_buffers[i], shadow)) return false;
+            if (!upload(m_sponza_scene_uniform_buffers[i], scene))
+            {
+                return false;
+            }
+
+            if (!upload(m_sponza_shadow_diagnostic_uniform_buffers[i], comparison))
+            {
+                return false;
+            }
+
+            if (!upload(m_sponza_shadow_uniform_buffers[i], shadow))
+            {
+                return false;
+            }
         }
         return true;
     }

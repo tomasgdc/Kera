@@ -7,7 +7,6 @@
 #include "sample_utils.h"
 #include "samples.h"
 
-#include <array>
 #include <cstdint>
 
 namespace kera
@@ -25,16 +24,15 @@ namespace kera
         void cleanup() override;
 
     private:
-        static constexpr uint32_t kLightCount = 64;
-
         bool createShaderPrograms();
         bool createGeometry();
         bool recreateRenderResources(Extent2D extent);
-        bool createPipelinesAndDescriptors();
+        bool createGeometryPipeline();
+        bool createLightingPipeline();
         void destroyRenderResources();
         void updateInstances(float angle_radians);
         void updateGeometryUniforms();
-        void updateLightingUniforms(float angle_radians);
+        void updateLightingUniforms();
 
         Renderer& m_renderer;
         ShaderProgramHandle m_geometry_shader_program;

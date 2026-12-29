@@ -37,6 +37,8 @@ namespace kera
         bool createShaderProgram();
         bool createGeometry();
         bool createPipeline();
+        bool createUniformSets();
+        DescriptorSetHandle prepareUniforms(FrameHandle frame);
 
         Renderer& m_renderer;
         ShaderProgramHandle m_shader_program;
