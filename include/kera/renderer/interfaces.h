@@ -5,8 +5,8 @@
 
 #include "kera/renderer/descriptors.h"
 #include "kera/renderer/reflection_contracts.h"
-#include "kera/renderer/result.h"
 #include "kera/renderer/slang_reflection.h"
+#include "kera/renderer/validation.h"
 #include "kera/types.h"
 
 #include <SDL3/SDL_events.h>
@@ -156,20 +156,20 @@ namespace kera
         {
             return 1;
         }
-        virtual RendererResult<TextureHandle> createAttachmentTexture(const AttachmentTextureDesc&)
+        virtual Result<TextureHandle> createAttachmentTexture(const AttachmentTextureDesc&)
         {
-            return RendererResult<TextureHandle>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                          "Attachment textures are not supported by this renderer.");
+            return rendererFailure<TextureHandle>(ErrorCode::UNSUPPORTED,
+                                                  "Attachment textures are not supported by this renderer.");
         }
 
         virtual GraphicsPipelineHandle createGraphicsPipeline(const GraphicsPipelineDesc& desc,
                                                               ShaderProgramHandle program) = 0;
         virtual GraphicsPipelineHandle createGraphicsPipeline(const GraphicsPipelineCreateDesc& desc) = 0;
-        virtual RendererResult<GraphicsPipelineHandle> createAttachmentGraphicsPipeline(
+        virtual Result<GraphicsPipelineHandle> createAttachmentGraphicsPipeline(
             const AttachmentGraphicsPipelineCreateDesc&)
         {
-            return RendererResult<GraphicsPipelineHandle>::failure(
-                ERendererErrorCode::UNSUPPORTED, "Attachment graphics pipelines are not supported by this renderer.");
+            return rendererFailure<GraphicsPipelineHandle>(
+                ErrorCode::UNSUPPORTED, "Attachment graphics pipelines are not supported by this renderer.");
         }
         virtual std::vector<DescriptorSetLayoutDesc> getGraphicsPipelineDescriptorSets(
             GraphicsPipelineHandle pipeline) const = 0;
@@ -202,54 +202,52 @@ namespace kera
         virtual void beginRenderPass(FrameHandle frame, const RenderPassDesc& desc) = 0;
         virtual void beginRenderPass(FrameHandle frame, RenderTargetHandle target, const RenderPassDesc& desc) = 0;
         virtual void endRenderPass(FrameHandle frame) = 0;
-        virtual RendererResult<void> validateAttachmentRendering(const AttachmentRenderingDesc&) const
+        virtual Result<void> validateAttachmentRendering(const AttachmentRenderingDesc&) const
         {
-            return RendererResult<void>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                 "Attachment rendering is not supported by this renderer.");
+            return rendererFailure<void>(ErrorCode::UNSUPPORTED,
+                                         "Attachment rendering is not supported by this renderer.");
         }
-        virtual RendererResult<void> beginAttachmentRendering(FrameHandle, const AttachmentRenderingDesc&)
+        virtual Result<void> beginAttachmentRendering(FrameHandle, const AttachmentRenderingDesc&)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                 "Attachment rendering is not supported by this renderer.");
+            return rendererFailure<void>(ErrorCode::UNSUPPORTED,
+                                         "Attachment rendering is not supported by this renderer.");
         }
-        virtual RendererResult<void> endAttachmentRendering(FrameHandle)
+        virtual Result<void> endAttachmentRendering(FrameHandle)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                 "Attachment rendering is not supported by this renderer.");
+            return rendererFailure<void>(ErrorCode::UNSUPPORTED,
+                                         "Attachment rendering is not supported by this renderer.");
         }
-        virtual RendererResult<void> resolveAttachmentTexture(FrameHandle, TextureHandle, TextureHandle)
+        virtual Result<void> resolveAttachmentTexture(FrameHandle, TextureHandle, TextureHandle)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                 "Attachment resolving is not supported by this renderer.");
+            return rendererFailure<void>(ErrorCode::UNSUPPORTED,
+                                         "Attachment resolving is not supported by this renderer.");
         }
-        virtual RendererResult<void> requestTestAttachmentCapture(FrameHandle, TextureHandle, const std::string&)
+        virtual Result<void> requestTestAttachmentCapture(FrameHandle, TextureHandle, const std::string&)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                 "Attachment capture is not supported by this renderer.");
+            return rendererFailure<void>(ErrorCode::UNSUPPORTED,
+                                         "Attachment capture is not supported by this renderer.");
         }
-        virtual RendererResult<TestAttachmentCapture> takeTestAttachmentCapture(const std::string&, bool)
+        virtual Result<TestAttachmentCapture> takeTestAttachmentCapture(const std::string&, bool)
         {
-            return RendererResult<TestAttachmentCapture>::failure(
-                ERendererErrorCode::UNSUPPORTED, "Attachment capture is not supported by this renderer.");
+            return rendererFailure<TestAttachmentCapture>(ErrorCode::UNSUPPORTED,
+                                                          "Attachment capture is not supported by this renderer.");
         }
         virtual bool supportsGpuTiming() const
         {
             return false;
         }
-        virtual RendererResult<void> beginGpuTimingScope(FrameHandle, uint32_t)
+        virtual Result<void> beginGpuTimingScope(FrameHandle, uint32_t)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                 "GPU timing is not supported by this renderer.");
+            return rendererFailure<void>(ErrorCode::UNSUPPORTED, "GPU timing is not supported by this renderer.");
         }
-        virtual RendererResult<void> endGpuTimingScope(FrameHandle, uint32_t)
+        virtual Result<void> endGpuTimingScope(FrameHandle, uint32_t)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                 "GPU timing is not supported by this renderer.");
+            return rendererFailure<void>(ErrorCode::UNSUPPORTED, "GPU timing is not supported by this renderer.");
         }
-        virtual RendererResult<std::vector<GpuTimingFrame>> takeCompletedGpuTimings()
+        virtual Result<std::vector<GpuTimingFrame>> takeCompletedGpuTimings()
         {
-            return RendererResult<std::vector<GpuTimingFrame>>::failure(
-                ERendererErrorCode::UNSUPPORTED, "GPU timing is not supported by this renderer.");
+            return rendererFailure<std::vector<GpuTimingFrame>>(ErrorCode::UNSUPPORTED,
+                                                                "GPU timing is not supported by this renderer.");
         }
         virtual void bindPipeline(FrameHandle frame, GraphicsPipelineHandle pipeline) = 0;
         virtual void bindVertexBuffer(FrameHandle frame, uint32_t slot, BufferHandle buffer,
@@ -263,10 +261,10 @@ namespace kera
         virtual void drawIndexed(FrameHandle frame, uint32_t index_count, uint32_t instance_count = 1) = 0;
         virtual bool endFrame(FrameHandle frame) = 0;
 
-        RendererResult<ShaderProgramHandle> tryCreateGraphicsShaderProgram(const GraphicsShaderProgramDesc& desc);
-        RendererResult<GraphicsPipelineHandle> tryCreateGraphicsPipeline(const GraphicsPipelineCreateDesc& desc);
-        RendererResult<DescriptorSetHandle> tryCreateDescriptorSet(GraphicsPipelineHandle pipeline);
-        RendererResult<DescriptorSetHandle> tryCreateDescriptorSet(GraphicsPipelineHandle pipeline, uint32_t set);
+        virtual Result<ShaderProgramHandle> tryCreateGraphicsShaderProgram(const GraphicsShaderProgramDesc& desc);
+        virtual Result<GraphicsPipelineHandle> tryCreateGraphicsPipeline(const GraphicsPipelineCreateDesc& desc);
+        Result<DescriptorSetHandle> tryCreateDescriptorSet(GraphicsPipelineHandle pipeline);
+        Result<DescriptorSetHandle> tryCreateDescriptorSet(GraphicsPipelineHandle pipeline, uint32_t set);
         InternalDescriptorSetWriter updateDescriptors(DescriptorSetHandle set);
     };
 
@@ -306,7 +304,7 @@ namespace kera
             return *this;
         }
 
-        bool ok() const
+        explicit operator bool() const noexcept
         {
             return m_success;
         }
@@ -318,10 +316,10 @@ namespace kera
         {
             return m_report;
         }
-        RendererResult<void> result() const
+        Result<void> result() const
         {
-            return ok() ? RendererResult<void>::success()
-                        : RendererResult<void>::failure(ERendererErrorCode::VALIDATION_FAILED, errorMessage());
+            return *this ? Result<void>::success()
+                         : rendererFailure<void>(ErrorCode::VALIDATION_FAILED, errorMessage());
         }
 
     private:
@@ -334,8 +332,8 @@ namespace kera
 
             const std::string message =
                 std::string("Failed to update ") + descriptor_kind + " descriptor '" + name + "'.";
-            m_report.addIssue(ERendererErrorCode::VALIDATION_FAILED, ERendererValidationCategory::DESCRIPTOR, message,
-                              0, 0, name);
+            m_report.addIssue(ErrorCode::VALIDATION_FAILED, ERendererValidationCategory::DESCRIPTOR, message, 0, 0,
+                              name);
             if (m_error_message.empty())
             {
                 m_error_message = message;
@@ -392,7 +390,7 @@ namespace kera
     inline RendererValidationReport IRenderer::validateDescriptorSetDetailed(DescriptorSetHandle) const
     {
         RendererValidationReport report;
-        report.addIssue(ERendererErrorCode::UNSUPPORTED, ERendererValidationCategory::DESCRIPTOR,
+        report.addIssue(ErrorCode::UNSUPPORTED, ERendererValidationCategory::DESCRIPTOR,
                         "Detailed descriptor-set validation is not supported by this renderer backend.");
         return report;
     }
@@ -401,7 +399,7 @@ namespace kera
         GraphicsPipelineHandle) const
     {
         RendererValidationReport report;
-        report.addIssue(ERendererErrorCode::UNSUPPORTED, ERendererValidationCategory::DESCRIPTOR,
+        report.addIssue(ErrorCode::UNSUPPORTED, ERendererValidationCategory::DESCRIPTOR,
                         "Detailed graphics-pipeline descriptor validation is not supported by this renderer backend.");
         return report;
     }
@@ -431,47 +429,44 @@ namespace kera
         return false;
     }
 
-    inline RendererResult<ShaderProgramHandle> IRenderer::tryCreateGraphicsShaderProgram(
-        const GraphicsShaderProgramDesc& desc)
+    inline Result<ShaderProgramHandle> IRenderer::tryCreateGraphicsShaderProgram(const GraphicsShaderProgramDesc& desc)
     {
         ShaderProgramHandle program = createGraphicsShaderProgram(desc);
         if (!program.isValid())
         {
-            return RendererResult<ShaderProgramHandle>::failure("Failed to create graphics shader program.");
+            return rendererFailure<ShaderProgramHandle>("Failed to create graphics shader program.");
         }
-        return RendererResult<ShaderProgramHandle>::success(program);
+        return Result<ShaderProgramHandle>::success(program);
     }
 
-    inline RendererResult<GraphicsPipelineHandle> IRenderer::tryCreateGraphicsPipeline(
-        const GraphicsPipelineCreateDesc& desc)
+    inline Result<GraphicsPipelineHandle> IRenderer::tryCreateGraphicsPipeline(const GraphicsPipelineCreateDesc& desc)
     {
         GraphicsPipelineHandle pipeline = createGraphicsPipeline(desc);
         if (!pipeline.isValid())
         {
-            return RendererResult<GraphicsPipelineHandle>::failure("Failed to create graphics pipeline.");
+            return rendererFailure<GraphicsPipelineHandle>("Failed to create graphics pipeline.");
         }
-        return RendererResult<GraphicsPipelineHandle>::success(pipeline);
+        return Result<GraphicsPipelineHandle>::success(pipeline);
     }
 
-    inline RendererResult<DescriptorSetHandle> IRenderer::tryCreateDescriptorSet(GraphicsPipelineHandle pipeline)
+    inline Result<DescriptorSetHandle> IRenderer::tryCreateDescriptorSet(GraphicsPipelineHandle pipeline)
     {
         DescriptorSetHandle descriptor_set = createDescriptorSet(pipeline);
         if (!descriptor_set.isValid())
         {
-            return RendererResult<DescriptorSetHandle>::failure("Failed to create descriptor set.");
+            return rendererFailure<DescriptorSetHandle>("Failed to create descriptor set.");
         }
-        return RendererResult<DescriptorSetHandle>::success(descriptor_set);
+        return Result<DescriptorSetHandle>::success(descriptor_set);
     }
 
-    inline RendererResult<DescriptorSetHandle> IRenderer::tryCreateDescriptorSet(GraphicsPipelineHandle pipeline,
-                                                                                 uint32_t set)
+    inline Result<DescriptorSetHandle> IRenderer::tryCreateDescriptorSet(GraphicsPipelineHandle pipeline, uint32_t set)
     {
         DescriptorSetHandle descriptor_set = createDescriptorSet(pipeline, set);
         if (!descriptor_set.isValid())
         {
-            return RendererResult<DescriptorSetHandle>::failure("Failed to create descriptor set.");
+            return rendererFailure<DescriptorSetHandle>("Failed to create descriptor set.");
         }
-        return RendererResult<DescriptorSetHandle>::success(descriptor_set);
+        return Result<DescriptorSetHandle>::success(descriptor_set);
     }
 
     inline InternalDescriptorSetWriter IRenderer::updateDescriptors(DescriptorSetHandle set)

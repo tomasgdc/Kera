@@ -4,7 +4,8 @@
 #pragma once
 
 // Stable numeric values shared by the C ABI and C++ result type.
-typedef enum KeraErrorCode
+// NOLINTNEXTLINE(cppcoreguidelines-use-enum-class) -- C callers need unscoped constants.
+typedef enum EKeraErrorCode
 {
     KERA_ERROR_NONE = 0,
     KERA_ERROR_INVALID_STATE = 1,

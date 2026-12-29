@@ -358,9 +358,9 @@ namespace kera
         Extent2D getDrawableExtent() const override;
         RendererStats getStats() const override;
         bool supportsGpuTiming() const override;
-        RendererResult<void> beginGpuTimingScope(FrameHandle frame, uint32_t scope_id) override;
-        RendererResult<void> endGpuTimingScope(FrameHandle frame, uint32_t scope_id) override;
-        RendererResult<std::vector<GpuTimingFrame>> takeCompletedGpuTimings() override;
+        Result<void> beginGpuTimingScope(FrameHandle frame, uint32_t scope_id) override;
+        Result<void> endGpuTimingScope(FrameHandle frame, uint32_t scope_id) override;
+        Result<std::vector<GpuTimingFrame>> takeCompletedGpuTimings() override;
         bool resize(Extent2D new_extent) override;
         bool initializeUi() override;
         void shutdownUi() override;
@@ -376,8 +376,12 @@ namespace kera
         ShaderModuleHandle createShaderModule(const ShaderModuleDesc& desc) override;
         bool destroyShaderModule(ShaderModuleHandle module) override;
 
+        Result<ShaderProgramHandle> tryCreateShaderProgram(const ShaderProgramDesc& desc);
+        Result<GraphicsPipelineHandle> tryCreateGraphicsPipeline(const GraphicsPipelineDesc& desc,
+                                                                 ShaderProgramHandle program);
         ShaderProgramHandle createShaderProgram(const ShaderProgramDesc& desc) override;
         ShaderProgramHandle createGraphicsShaderProgram(const GraphicsShaderProgramDesc& desc) override;
+        Result<ShaderProgramHandle> tryCreateGraphicsShaderProgram(const GraphicsShaderProgramDesc& desc) override;
         const SlangReflectionMetadata* getShaderProgramReflection(ShaderProgramHandle program) const override;
         const SlangReflectionMetadata* getDescriptorSetReflection(DescriptorSetHandle set,
                                                                   uint32_t& space) const override;
@@ -412,12 +416,13 @@ namespace kera
         RenderTargetHandle createRenderTarget(const RenderTargetDesc& desc) override;
         bool destroyRenderTarget(RenderTargetHandle render_target) override;
         uint32_t getAttachmentSupportedSampleCounts() const override;
-        RendererResult<TextureHandle> createAttachmentTexture(const AttachmentTextureDesc& desc) override;
+        Result<TextureHandle> createAttachmentTexture(const AttachmentTextureDesc& desc) override;
 
         GraphicsPipelineHandle createGraphicsPipeline(const GraphicsPipelineDesc& desc,
                                                       ShaderProgramHandle program) override;
         GraphicsPipelineHandle createGraphicsPipeline(const GraphicsPipelineCreateDesc& desc) override;
-        RendererResult<GraphicsPipelineHandle> createAttachmentGraphicsPipeline(
+        Result<GraphicsPipelineHandle> tryCreateGraphicsPipeline(const GraphicsPipelineCreateDesc& desc) override;
+        Result<GraphicsPipelineHandle> createAttachmentGraphicsPipeline(
             const AttachmentGraphicsPipelineCreateDesc& desc) override;
         std::vector<DescriptorSetLayoutDesc> getGraphicsPipelineDescriptorSets(
             GraphicsPipelineHandle pipeline) const override;
@@ -450,15 +455,15 @@ namespace kera
         void beginRenderPass(FrameHandle frame, const RenderPassDesc& desc) override;
         void beginRenderPass(FrameHandle frame, RenderTargetHandle target, const RenderPassDesc& desc) override;
         void endRenderPass(FrameHandle frame) override;
-        RendererResult<void> validateAttachmentRendering(const AttachmentRenderingDesc& desc) const override;
-        RendererResult<void> beginAttachmentRendering(FrameHandle frame, const AttachmentRenderingDesc& desc) override;
-        RendererResult<void> endAttachmentRendering(FrameHandle frame) override;
-        RendererResult<void> resolveAttachmentTexture(FrameHandle frame, TextureHandle source,
-                                                      TextureHandle destination) override;
-        RendererResult<void> requestTestAttachmentCapture(FrameHandle frame, TextureHandle texture,
-                                                          const std::string& name) override;
-        RendererResult<TestAttachmentCapture> takeTestAttachmentCapture(const std::string& name,
-                                                                        bool wait_for_completion) override;
+        Result<void> validateAttachmentRendering(const AttachmentRenderingDesc& desc) const override;
+        Result<void> beginAttachmentRendering(FrameHandle frame, const AttachmentRenderingDesc& desc) override;
+        Result<void> endAttachmentRendering(FrameHandle frame) override;
+        Result<void> resolveAttachmentTexture(FrameHandle frame, TextureHandle source,
+                                              TextureHandle destination) override;
+        Result<void> requestTestAttachmentCapture(FrameHandle frame, TextureHandle texture,
+                                                  const std::string& name) override;
+        Result<TestAttachmentCapture> takeTestAttachmentCapture(const std::string& name,
+                                                                bool wait_for_completion) override;
         void bindPipeline(FrameHandle frame, GraphicsPipelineHandle pipeline) override;
         void bindVertexBuffer(FrameHandle frame, uint32_t slot, BufferHandle buffer, std::size_t offset = 0) override;
         void bindIndexBuffer(FrameHandle frame, BufferHandle buffer, EIndexFormat format,
@@ -522,7 +527,7 @@ namespace kera
         bool createSyncObjects();
         bool createDescriptorPool();
         void destroyDescriptorPool();
-        RendererResult<void> writeGpuTimingTimestamp(FrameHandle frame, uint32_t scope_id, bool end_scope);
+        Result<void> writeGpuTimingTimestamp(FrameHandle frame, uint32_t scope_id, bool end_scope);
         void collectGpuTimingResults(uint32_t sync_index);
         bool flushUploads();
         void discardPendingUploads();

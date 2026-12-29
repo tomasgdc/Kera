@@ -13,7 +13,7 @@
 
 namespace kera
 {
-    enum class ErrorCode
+    enum class EErrorCode
     {
         NONE = KERA_ERROR_NONE,
         INVALID_STATE = KERA_ERROR_INVALID_STATE,
@@ -30,6 +30,8 @@ namespace kera
         VALIDATION_FAILED = KERA_ERROR_VALIDATION_FAILED,
         RESOURCE_IN_USE = KERA_ERROR_RESOURCE_IN_USE,
     };
+
+    using ErrorCode = EErrorCode;
 
     class Error
     {

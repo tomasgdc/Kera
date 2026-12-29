@@ -48,11 +48,11 @@ namespace kera
 {
     namespace
     {
-        RendererResult<GltfLoadedModel> failLoad(IRenderer& renderer, GltfLoadedModel& model, ERendererErrorCode code,
-                                                 std::string message)
+        Result<GltfLoadedModel> failLoad(IRenderer& renderer, GltfLoadedModel& model, ErrorCode code,
+                                         std::string message)
         {
             destroyGltfModel(renderer, model);
-            return RendererResult<GltfLoadedModel>::failure(code, std::move(message));
+            return rendererFailure<GltfLoadedModel>(code, std::move(message));
         }
 
         class UploadBatchGuard
@@ -660,22 +660,22 @@ namespace kera
 
         GltfMaterialFactors readMaterialFactors(const tinygltf::Material& material);
 
-        RendererResult<GltfLoadedModel> loadSceneMaterial(IRenderer& renderer, const tinygltf::Model& tiny_model,
-                                                          int material_index, const GltfLoadDesc& desc)
+        Result<GltfLoadedModel> loadSceneMaterial(IRenderer& renderer, const tinygltf::Model& tiny_model,
+                                                  int material_index, const GltfLoadDesc& desc)
         {
             GltfLoadedModel material_resources;
             if (material_index < 0 || material_index >= static_cast<int>(tiny_model.materials.size()))
             {
-                return RendererResult<GltfLoadedModel>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                                "glTF scene primitive references an invalid material.");
+                return rendererFailure<GltfLoadedModel>(ErrorCode::VALIDATION_FAILED,
+                                                        "glTF scene primitive references an invalid material.");
             }
 
             const tinygltf::Material& material = tiny_model.materials[static_cast<size_t>(material_index)];
             material_resources.material_factors = readMaterialFactors(material);
             if (material_resources.material_factors.alpha_mode == EGltfAlphaMode::ALPHA_BLEND)
             {
-                return RendererResult<GltfLoadedModel>::failure(
-                    ERendererErrorCode::UNSUPPORTED,
+                return rendererFailure<GltfLoadedModel>(
+                    ErrorCode::UNSUPPORTED,
                     "glTF scene material uses alpha blending, which the static scene loader does not support.");
             }
 
@@ -684,8 +684,7 @@ namespace kera
             if (!selectStaticMaterialSamplerTexture(tiny_model, material, sampler_texture_index,
                                                     material_support_error))
             {
-                return RendererResult<GltfLoadedModel>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                                std::move(material_support_error));
+                return rendererFailure<GltfLoadedModel>(ErrorCode::UNSUPPORTED, std::move(material_support_error));
             }
 
             uint32_t base_color_mip_levels = 1;
@@ -696,7 +695,7 @@ namespace kera
             UploadBatchGuard upload_batch(renderer);
             if (!upload_batch.started())
             {
-                return failLoad(renderer, material_resources, ERendererErrorCode::BACKEND_FAILURE,
+                return failLoad(renderer, material_resources, ErrorCode::BACKEND_FAILURE,
                                 "Failed to start glTF scene texture upload batch.");
             }
 
@@ -727,12 +726,12 @@ namespace kera
             if (!loaded_all_textures)
             {
                 upload_batch.cancel();
-                return failLoad(renderer, material_resources, ERendererErrorCode::UNSUPPORTED,
+                return failLoad(renderer, material_resources, ErrorCode::UNSUPPORTED,
                                 "glTF scene material uses an unsupported image format or texture reference.");
             }
             if (!upload_batch.finish())
             {
-                return failLoad(renderer, material_resources, ERendererErrorCode::BACKEND_FAILURE,
+                return failLoad(renderer, material_resources, ErrorCode::BACKEND_FAILURE,
                                 "Failed to submit glTF scene texture upload batch.");
             }
 
@@ -744,11 +743,11 @@ namespace kera
                                           makeDebugName(desc, "Scene Material Sampler")));
             if (!material_resources.material_sampler.isValid())
             {
-                return failLoad(renderer, material_resources, ERendererErrorCode::BACKEND_FAILURE,
+                return failLoad(renderer, material_resources, ErrorCode::BACKEND_FAILURE,
                                 "Failed to create glTF scene material sampler.");
             }
 
-            return RendererResult<GltfLoadedModel>::success(std::move(material_resources));
+            return Result<GltfLoadedModel>::success(std::move(material_resources));
         }
 
         bool validateTriangleIndices(const std::vector<uint32_t>& indices, size_t vertex_count)
@@ -863,13 +862,12 @@ namespace kera
 
     }  // namespace
 
-    RendererResult<GltfLoadedModel> loadGltfModel(IRenderer& renderer, const GltfLoadDesc& desc)
+    Result<GltfLoadedModel> loadGltfModel(IRenderer& renderer, const GltfLoadDesc& desc)
     {
         GltfLoadedModel loaded_model;
         if (desc.path.empty())
         {
-            return RendererResult<GltfLoadedModel>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                            "glTF path is empty.");
+            return rendererFailure<GltfLoadedModel>(ErrorCode::VALIDATION_FAILED, "glTF path is empty.");
         }
 
         tinygltf::TinyGLTF loader;
@@ -884,7 +882,7 @@ namespace kera
             }
             const std::string message =
                 error.empty() ? "Failed to load glTF file: " + desc.path : "Failed to load glTF file: " + error;
-            return failLoad(renderer, loaded_model, ERendererErrorCode::VALIDATION_FAILED, message);
+            return failLoad(renderer, loaded_model, ErrorCode::VALIDATION_FAILED, message);
         }
         if (!warning.empty())
         {
@@ -893,14 +891,14 @@ namespace kera
 
         if (tiny_model.meshes.empty() || tiny_model.meshes.front().primitives.empty())
         {
-            return failLoad(renderer, loaded_model, ERendererErrorCode::UNSUPPORTED,
+            return failLoad(renderer, loaded_model, ErrorCode::UNSUPPORTED,
                             "glTF file does not contain a mesh primitive.");
         }
 
         const tinygltf::Primitive& primitive = tiny_model.meshes.front().primitives.front();
         if (primitive.mode != TINYGLTF_MODE_TRIANGLES)
         {
-            return failLoad(renderer, loaded_model, ERendererErrorCode::UNSUPPORTED,
+            return failLoad(renderer, loaded_model, ErrorCode::UNSUPPORTED,
                             "glTF loader currently supports only triangle-list primitives.");
         }
 
@@ -910,7 +908,7 @@ namespace kera
         const tinygltf::Accessor* tangent_accessor = findAccessor(tiny_model, primitive, "TANGENT");
         if (!position_accessor || !normal_accessor || !uv_accessor)
         {
-            return failLoad(renderer, loaded_model, ERendererErrorCode::UNSUPPORTED,
+            return failLoad(renderer, loaded_model, ErrorCode::UNSUPPORTED,
                             "glTF primitive is missing POSITION, NORMAL, or TEXCOORD_0.");
         }
 
@@ -922,21 +920,21 @@ namespace kera
             !readFloatVec3Accessor(tiny_model, *normal_accessor, normals) ||
             !readFloatVec2Accessor(tiny_model, *uv_accessor, uvs) || !readIndices(tiny_model, primitive, indices))
         {
-            return failLoad(renderer, loaded_model, ERendererErrorCode::UNSUPPORTED,
+            return failLoad(renderer, loaded_model, ErrorCode::UNSUPPORTED,
                             "glTF primitive contains an unsupported accessor format.");
         }
 
         if (positions.empty() || positions.size() != normals.size() || positions.size() != uvs.size() ||
             indices.empty() || !validateTriangleIndices(indices, positions.size()))
         {
-            return failLoad(renderer, loaded_model, ERendererErrorCode::VALIDATION_FAILED,
+            return failLoad(renderer, loaded_model, ErrorCode::VALIDATION_FAILED,
                             "glTF mesh attribute counts or triangle indices are invalid.");
         }
 
         std::vector<glm::vec4> tangents;
         if (tangent_accessor && !readFloatVec4Accessor(tiny_model, *tangent_accessor, tangents))
         {
-            return failLoad(renderer, loaded_model, ERendererErrorCode::UNSUPPORTED,
+            return failLoad(renderer, loaded_model, ErrorCode::UNSUPPORTED,
                             "glTF primitive contains an unsupported TANGENT accessor format.");
         }
         if (tangents.size() != positions.size())
@@ -966,7 +964,7 @@ namespace kera
             !renderer.uploadBuffer(loaded_model.vertex_buffer, vertices.data(), vertices.size() * sizeof(GltfVertex)) ||
             !renderer.uploadBuffer(loaded_model.index_buffer, indices.data(), indices.size() * sizeof(uint32_t)))
         {
-            return failLoad(renderer, loaded_model, ERendererErrorCode::BACKEND_FAILURE,
+            return failLoad(renderer, loaded_model, ErrorCode::BACKEND_FAILURE,
                             "Failed to create or upload glTF mesh buffers.");
         }
 
@@ -976,7 +974,7 @@ namespace kera
 
         if (primitive.material < 0 || primitive.material >= static_cast<int>(tiny_model.materials.size()))
         {
-            return failLoad(renderer, loaded_model, ERendererErrorCode::VALIDATION_FAILED,
+            return failLoad(renderer, loaded_model, ErrorCode::VALIDATION_FAILED,
                             "glTF primitive does not reference a valid material.");
         }
 
@@ -987,7 +985,7 @@ namespace kera
         std::string material_support_error;
         if (!selectStaticMaterialSamplerTexture(tiny_model, material, sampler_texture_index, material_support_error))
         {
-            return failLoad(renderer, loaded_model, ERendererErrorCode::UNSUPPORTED, std::move(material_support_error));
+            return failLoad(renderer, loaded_model, ErrorCode::UNSUPPORTED, std::move(material_support_error));
         }
 
         uint32_t max_material_mip_levels = 1;
@@ -999,7 +997,7 @@ namespace kera
         UploadBatchGuard upload_batch(renderer);
         if (!upload_batch.started())
         {
-            return failLoad(renderer, loaded_model, ERendererErrorCode::BACKEND_FAILURE,
+            return failLoad(renderer, loaded_model, ErrorCode::BACKEND_FAILURE,
                             "Failed to upload glTF material textures upload batch");
         }
 
@@ -1024,13 +1022,13 @@ namespace kera
         if (!loaded_all_textures && desc.require_material_textures)
         {
             upload_batch.cancel();
-            return failLoad(renderer, loaded_model, ERendererErrorCode::UNSUPPORTED,
+            return failLoad(renderer, loaded_model, ErrorCode::UNSUPPORTED,
                             "glTF material is missing a required PBR texture or uses an unsupported image format.");
         }
 
         if (!upload_batch.finish())
         {
-            return failLoad(renderer, loaded_model, ERendererErrorCode::BACKEND_FAILURE,
+            return failLoad(renderer, loaded_model, ErrorCode::BACKEND_FAILURE,
                             "Failed to submit glTF material textures upload batch.");
         }
 
@@ -1041,20 +1039,19 @@ namespace kera
             tiny_model, sampler_texture_index, max_material_mip_levels, makeDebugName(desc, "Material Sampler")));
         if (!loaded_model.material_sampler.isValid())
         {
-            return failLoad(renderer, loaded_model, ERendererErrorCode::BACKEND_FAILURE,
+            return failLoad(renderer, loaded_model, ErrorCode::BACKEND_FAILURE,
                             "Failed to create glTF material sampler.");
         }
 
-        return RendererResult<GltfLoadedModel>::success(std::move(loaded_model));
+        return Result<GltfLoadedModel>::success(std::move(loaded_model));
     }
 
-    RendererResult<GltfLoadedScene> loadGltfScene(IRenderer& renderer, const GltfLoadDesc& desc)
+    Result<GltfLoadedScene> loadGltfScene(IRenderer& renderer, const GltfLoadDesc& desc)
     {
         GltfLoadedScene scene;
         if (desc.path.empty())
         {
-            return RendererResult<GltfLoadedScene>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                            "glTF path is empty.");
+            return rendererFailure<GltfLoadedScene>(ErrorCode::VALIDATION_FAILED, "glTF path is empty.");
         }
 
         tinygltf::TinyGLTF loader;
@@ -1063,14 +1060,13 @@ namespace kera
         std::string warning;
         if (!loader.LoadASCIIFromFile(&tiny_model, &error, &warning, desc.path))
         {
-            return RendererResult<GltfLoadedScene>::failure(
-                ERendererErrorCode::VALIDATION_FAILED,
+            return rendererFailure<GltfLoadedScene>(
+                ErrorCode::VALIDATION_FAILED,
                 error.empty() ? "Failed to load glTF file: " + desc.path : "Failed to load glTF file: " + error);
         }
         if (tiny_model.scenes.empty())
         {
-            return RendererResult<GltfLoadedScene>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                            "glTF file does not contain a scene.");
+            return rendererFailure<GltfLoadedScene>(ErrorCode::UNSUPPORTED, "glTF file does not contain a scene.");
         }
 
         std::vector<GltfLoadedModel> material_cache(tiny_model.materials.size());
@@ -1079,8 +1075,7 @@ namespace kera
         const int scene_index = tiny_model.defaultScene >= 0 ? tiny_model.defaultScene : 0;
         if (scene_index >= static_cast<int>(tiny_model.scenes.size()))
         {
-            return RendererResult<GltfLoadedScene>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                            "glTF default scene is invalid.");
+            return rendererFailure<GltfLoadedScene>(ErrorCode::VALIDATION_FAILED, "glTF default scene is invalid.");
         }
 
         struct PendingNode
@@ -1101,8 +1096,8 @@ namespace kera
             if (pending_node.index < 0 || pending_node.index >= static_cast<int>(tiny_model.nodes.size()))
             {
                 destroyGltfScene(renderer, scene);
-                return RendererResult<GltfLoadedScene>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                                "glTF scene references an invalid node.");
+                return rendererFailure<GltfLoadedScene>(ErrorCode::VALIDATION_FAILED,
+                                                        "glTF scene references an invalid node.");
             }
 
             const tinygltf::Node& node = tiny_model.nodes[static_cast<size_t>(pending_node.index)];
@@ -1155,8 +1150,8 @@ namespace kera
             if (node.mesh >= static_cast<int>(tiny_model.meshes.size()))
             {
                 destroyGltfScene(renderer, scene);
-                return RendererResult<GltfLoadedScene>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                                "glTF node references an invalid mesh.");
+                return rendererFailure<GltfLoadedScene>(ErrorCode::VALIDATION_FAILED,
+                                                        "glTF node references an invalid mesh.");
             }
 
             const tinygltf::Mesh& mesh = tiny_model.meshes[static_cast<size_t>(node.mesh)];
@@ -1166,9 +1161,8 @@ namespace kera
                     primitive.material >= static_cast<int>(tiny_model.materials.size()))
                 {
                     destroyGltfScene(renderer, scene);
-                    return RendererResult<GltfLoadedScene>::failure(
-                        ERendererErrorCode::UNSUPPORTED,
-                        "glTF scene contains an unsupported primitive or material reference.");
+                    return rendererFailure<GltfLoadedScene>(
+                        ErrorCode::UNSUPPORTED, "glTF scene contains an unsupported primitive or material reference.");
                 }
 
                 const tinygltf::Accessor* position_accessor = findAccessor(tiny_model, primitive, "POSITION");
@@ -1190,8 +1184,8 @@ namespace kera
                     (tangent_accessor && !readFloatVec4Accessor(tiny_model, *tangent_accessor, tangents)))
                 {
                     destroyGltfScene(renderer, scene);
-                    return RendererResult<GltfLoadedScene>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                                    "glTF scene contains unsupported mesh data.");
+                    return rendererFailure<GltfLoadedScene>(ErrorCode::UNSUPPORTED,
+                                                            "glTF scene contains unsupported mesh data.");
                 }
                 if (tangents.size() != positions.size())
                 {
@@ -1216,8 +1210,8 @@ namespace kera
                 {
                     destroyGltfModel(renderer, draw);
                     destroyGltfScene(renderer, scene);
-                    return RendererResult<GltfLoadedScene>::failure(ERendererErrorCode::BACKEND_FAILURE,
-                                                                    "Failed to create or upload glTF scene buffers.");
+                    return rendererFailure<GltfLoadedScene>(ErrorCode::BACKEND_FAILURE,
+                                                            "Failed to create or upload glTF scene buffers.");
                 }
                 draw.index_format = EIndexFormat::U_INT32;
                 draw.index_count = static_cast<uint32_t>(indices.size());
@@ -1225,14 +1219,13 @@ namespace kera
                 const size_t material_index = static_cast<size_t>(primitive.material);
                 if (!material_loaded[material_index])
                 {
-                    RendererResult<GltfLoadedModel> material_result =
+                    Result<GltfLoadedModel> material_result =
                         loadSceneMaterial(renderer, tiny_model, primitive.material, desc);
                     if (!material_result)
                     {
                         destroyGltfModel(renderer, draw);
                         destroyGltfScene(renderer, scene);
-                        return RendererResult<GltfLoadedScene>::failure(material_result.errorCode(),
-                                                                        material_result.errorMessage());
+                        return Result<GltfLoadedScene>::failure(material_result.error());
                     }
                     material_cache[material_index] = std::move(material_result.value());
                     material_loaded[material_index] = true;
@@ -1249,10 +1242,10 @@ namespace kera
 
         if (scene.draw_items.empty())
         {
-            return RendererResult<GltfLoadedScene>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                            "glTF scene does not contain triangle primitives.");
+            return rendererFailure<GltfLoadedScene>(ErrorCode::UNSUPPORTED,
+                                                    "glTF scene does not contain triangle primitives.");
         }
-        return RendererResult<GltfLoadedScene>::success(std::move(scene));
+        return Result<GltfLoadedScene>::success(std::move(scene));
     }
 
     void destroyGltfModel(IRenderer& renderer, GltfLoadedModel& model)

@@ -333,7 +333,7 @@ namespace kera
         return result;
     }
 
-    bool VertexInputLayoutBuildResult::ok() const noexcept
+    VertexInputLayoutBuildResult::operator bool() const noexcept
     {
         return m_ok;
     }
