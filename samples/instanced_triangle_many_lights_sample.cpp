@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -217,17 +218,6 @@ namespace kera
 
         m_instance_count = 120;
 
-        m_instance_buffer = m_renderer.createBuffer({
-            .size = m_instance_count * sizeof(TriangleInstance),
-            .usage = EBufferUsageKind::VERTEX,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-        });
-
-        if (!m_instance_buffer.isValid())
-        {
-            return false;
-        }
-
         const auto& fullscreen_vertices = fullscreenTriangleVertices();
         const auto& fullscreen_indices = fullscreenTriangleIndices();
         m_fullscreen_vertex_buffer = m_renderer.createVertexBuffer(fullscreen_vertices);
@@ -243,19 +233,32 @@ namespace kera
             return false;
         }
 
-        m_geometry_uniform_buffer = m_renderer.createBuffer({
-            .size = sizeof(GeometryUniforms),
-            .usage = EBufferUsageKind::UNIFORM,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-        });
+        m_geometry_uniform_buffer = m_renderer.createUniformBuffer<GeometryUniforms>().handle;
+        if (!m_geometry_uniform_buffer.isValid())
+        {
+            return false;
+        }
+        m_lighting_uniform_buffer = m_renderer.createUniformBuffer<LightingUniforms>().handle;
+        if (!m_lighting_uniform_buffer.isValid())
+        {
+            return false;
+        }
 
-        m_lighting_uniform_buffer = m_renderer.createBuffer({
-            .size = sizeof(LightingUniforms),
-            .usage = EBufferUsageKind::UNIFORM,
-            .memory_access = EMemoryAccess::CPU_WRITE,
-        });
-
-        return m_geometry_uniform_buffer.isValid() && m_lighting_uniform_buffer.isValid();
+        const auto ring_info = m_renderer.getUniformRingBufferInfo(m_geometry_uniform_buffer);
+        m_instance_buffers.resize(ring_info.slot_count);
+        for (auto& buffer : m_instance_buffers)
+        {
+            buffer = m_renderer.createBuffer({
+                .size = m_instance_count * sizeof(TriangleInstance),
+                .usage = EBufferUsageKind::VERTEX,
+                .memory_access = EMemoryAccess::CPU_WRITE,
+            });
+            if (!buffer.isValid())
+            {
+                return false;
+            }
+        }
+        return !m_instance_buffers.empty();
     }
 
     bool InstancedTriangleManyLightsSample::recreateRenderResources(Extent2D extent)
@@ -265,10 +268,22 @@ namespace kera
             return false;
         }
 
-        destroyRenderResources();
-        m_render_extent = extent;
+        RenderResources candidate;
+        if (!createRenderResources(extent, candidate))
+        {
+            destroyRenderResources(candidate);
+            return false;
+        }
 
-        m_scene_texture = m_renderer.createTexture({
+        destroyRenderResources(m_resources);
+        m_resources = std::move(candidate);
+        m_render_extent = extent;
+        return true;
+    }
+
+    bool InstancedTriangleManyLightsSample::createRenderResources(Extent2D extent, RenderResources& resources)
+    {
+        resources.scene_texture = m_renderer.createTexture({
             .width = extent.width,
             .height = extent.height,
             .format = ETextureFormat::RGBA8,
@@ -276,12 +291,12 @@ namespace kera
             .sampled = true,
         });
 
-        if (!m_scene_texture.isValid())
+        if (!resources.scene_texture.isValid())
         {
             return false;
         }
 
-        m_scene_depth_texture = m_renderer.createTexture({
+        resources.scene_depth_texture = m_renderer.createTexture({
             .width = extent.width,
             .height = extent.height,
             .format = ETextureFormat::DEPTH32,
@@ -290,17 +305,17 @@ namespace kera
             .depth_stencil = true,
         });
 
-        if (!m_scene_depth_texture.isValid())
+        if (!resources.scene_depth_texture.isValid())
         {
             return false;
         }
 
-        m_scene_render_target = m_renderer.createRenderTarget({
-            .color_texture = m_scene_texture,
-            .depth_texture = m_scene_depth_texture,
+        resources.scene_render_target = m_renderer.createRenderTarget({
+            .color_texture = resources.scene_texture,
+            .depth_texture = resources.scene_depth_texture,
         });
 
-        if (!m_scene_render_target.isValid())
+        if (!resources.scene_render_target.isValid())
         {
             return false;
         }
@@ -314,10 +329,15 @@ namespace kera
             }
         }
 
-        return createGeometryPipeline() && createLightingPipeline();
+        if (!createGeometryPipeline(resources))
+        {
+            return false;
+        }
+
+        return createLightingPipeline(resources);
     }
 
-    bool InstancedTriangleManyLightsSample::createGeometryPipeline()
+    bool InstancedTriangleManyLightsSample::createGeometryPipeline(RenderResources& resources)
     {
         const VertexInputLayout geometry_vertex_input = VertexInputLayoutBuilder{}
                                                             .vertex<InstancedVertex>("vertex")
@@ -327,7 +347,7 @@ namespace kera
         const auto geometry_pipeline = m_renderer.createPipeline({
             .shader_program = m_geometry_shader_program,
             .vertex_input = geometry_vertex_input,
-            .render_target = m_scene_render_target,
+            .render_target = resources.scene_render_target,
             .cull_mode = ECullModeKind::NONE,
             .depth_test = true,
             .depth_write = true,
@@ -339,22 +359,31 @@ namespace kera
             return false;
         }
 
-        m_geometry_pipeline = *geometry_pipeline;
+        resources.geometry_pipeline = *geometry_pipeline;
 
-        m_geometry_descriptor_set = m_renderer.createDescriptorSet(m_geometry_pipeline);
-
-        if (!m_geometry_descriptor_set.isValid())
+        const auto ring_info = m_renderer.getUniformRingBufferInfo(m_geometry_uniform_buffer);
+        auto& sets = resources.geometry_descriptor_sets;
+        sets.reserve(ring_info.slot_count);
+        for (uint32_t slot = 0; slot < ring_info.slot_count; ++slot)
         {
-            return false;
+            const auto set = m_renderer.createDescriptorSet(resources.geometry_pipeline);
+            if (!set.isValid())
+            {
+                return false;
+            }
+
+            sets.push_back(set);
+            auto writer = m_renderer.updateDescriptors(set);
+            writer.uniformSlot<GeometryUniforms>(manyLightsShader::kGeometryParams, m_geometry_uniform_buffer, slot);
+            if (!checkDescriptorUpdate(writer))
+            {
+                return false;
+            }
         }
-
-        auto writer = m_renderer.updateDescriptors(m_geometry_descriptor_set);
-        writer.uniform<GeometryUniforms>(manyLightsShader::kGeometryParams, m_geometry_uniform_buffer);
-
-        return checkDescriptorUpdate(writer);
+        return !sets.empty();
     }
 
-    bool InstancedTriangleManyLightsSample::createLightingPipeline()
+    bool InstancedTriangleManyLightsSample::createLightingPipeline(RenderResources& resources)
     {
         const auto lighting_pipeline = m_renderer.createPipeline({
             .shader_program = m_lighting_shader_program,
@@ -368,21 +397,30 @@ namespace kera
             return false;
         }
 
-        m_lighting_pipeline = *lighting_pipeline;
+        resources.lighting_pipeline = *lighting_pipeline;
 
-        m_lighting_descriptor_set = m_renderer.createDescriptorSet(m_lighting_pipeline);
-
-        if (!m_lighting_descriptor_set.isValid())
+        const auto ring_info = m_renderer.getUniformRingBufferInfo(m_lighting_uniform_buffer);
+        auto& sets = resources.lighting_descriptor_sets;
+        sets.reserve(ring_info.slot_count);
+        for (uint32_t slot = 0; slot < ring_info.slot_count; ++slot)
         {
-            return false;
+            const auto set = m_renderer.createDescriptorSet(resources.lighting_pipeline);
+            if (!set.isValid())
+            {
+                return false;
+            }
+
+            sets.push_back(set);
+            auto writer = m_renderer.updateDescriptors(set);
+            writer.uniformSlot<LightingUniforms>(manyLightsShader::kLightingParams, m_lighting_uniform_buffer, slot);
+            writer.sampledImage(manyLightsShader::kSceneTexture, resources.scene_texture);
+            writer.sampler(manyLightsShader::kSceneSampler, m_scene_sampler);
+            if (!checkDescriptorUpdate(writer))
+            {
+                return false;
+            }
         }
-
-        auto writer = m_renderer.updateDescriptors(m_lighting_descriptor_set);
-        writer.uniform<LightingUniforms>(manyLightsShader::kLightingParams, m_lighting_uniform_buffer);
-        writer.sampledImage(manyLightsShader::kSceneTexture, m_scene_texture);
-        writer.sampler(manyLightsShader::kSceneSampler, m_scene_sampler);
-
-        return checkDescriptorUpdate(writer);
+        return !sets.empty();
     }
 
     void InstancedTriangleManyLightsSample::resize(Extent2D extent)
@@ -395,7 +433,6 @@ namespace kera
         if (!recreateRenderResources(extent))
         {
             sampleLogError("Failed to resize many-lights render resources.");
-            m_initialized = false;
         }
     }
 
@@ -407,68 +444,54 @@ namespace kera
         }
 
         m_elapsed_time += delta_time;
-        updateInstances(m_elapsed_time);
-        updateGeometryUniforms();
-        updateLightingUniforms();
     }
 
-    void InstancedTriangleManyLightsSample::updateInstances(float angle_radians)
+    bool InstancedTriangleManyLightsSample::uploadInstances(BufferHandle instance_buffer)
     {
         void* mapped_data = nullptr;
-        if (!m_renderer.mapBuffer(m_instance_buffer, &mapped_data))
+        if (!m_renderer.mapBuffer(instance_buffer, &mapped_data))
         {
             sampleLogError("Failed to map many-lights instance buffer.");
-            return;
+            return false;
         }
 
         TriangleInstance* data = static_cast<TriangleInstance*>(mapped_data);
         for (uint32_t i = 0; i < m_instance_count; ++i)
         {
-            data[i].model_matrix = animatedTransform(i, angle_radians);
+            data[i].model_matrix = animatedTransform(i, m_elapsed_time);
         }
 
-        m_renderer.unmapBuffer(m_instance_buffer);
+        m_renderer.unmapBuffer(instance_buffer);
+        return true;
     }
 
-    void InstancedTriangleManyLightsSample::updateGeometryUniforms()
+    bool InstancedTriangleManyLightsSample::uploadGeometryUniforms(FrameHandle frame)
     {
-        void* mapped_data = nullptr;
-        if (!m_renderer.mapBuffer(m_geometry_uniform_buffer, &mapped_data))
-        {
-            sampleLogError("Failed to map many-lights geometry uniforms.");
-            return;
-        }
-
-        GeometryUniforms* uniforms = static_cast<GeometryUniforms*>(mapped_data);
+        GeometryUniforms uniforms{};
         const float aspect = m_render_extent.height == 0 ? 16.0f / 9.0f
                                                          : static_cast<float>(m_render_extent.width) /
                                                                static_cast<float>(m_render_extent.height);
-        uniforms->view =
+        uniforms.view =
             glm::lookAt(glm::vec3(0.0f, 0.0f, -8.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-        uniforms->projection = glm::perspective(glm::radians(45.0f), aspect, 0.1f, 100.0f);
+        uniforms.projection = glm::perspective(glm::radians(45.0f), aspect, 0.1f, 100.0f);
 
-        m_renderer.unmapBuffer(m_geometry_uniform_buffer);
+        return m_renderer.uploadUniformBuffer(UniformBuffer<GeometryUniforms>{m_geometry_uniform_buffer}, frame,
+                                              uniforms);
     }
 
-    void InstancedTriangleManyLightsSample::updateLightingUniforms()
+    bool InstancedTriangleManyLightsSample::uploadLightingUniforms(FrameHandle frame)
     {
-        void* mapped_data = nullptr;
-        if (!m_renderer.mapBuffer(m_lighting_uniform_buffer, &mapped_data))
-        {
-            sampleLogError("Failed to map many-lights lighting uniforms.");
-            return;
-        }
-
-        LightingUniforms* uniforms = static_cast<LightingUniforms*>(mapped_data);
-        uniforms->ambient_time_light_count = glm::vec4(0.08f, m_elapsed_time, static_cast<float>(kLightCount), 0.0f);
+        LightingUniforms uniforms{};
+        uniforms.ambient_time_light_count = glm::vec4(0.08f, m_elapsed_time, static_cast<float>(kLightCount), 0.0f);
 
         for (uint32_t i = 0; i < kLightCount; ++i)
         {
             const auto light = animatedLight(i, m_elapsed_time);
-            uniforms->lights[i] = packLight(light);
+            uniforms.lights[i] = packLight(light);
         }
 
-        m_renderer.unmapBuffer(m_lighting_uniform_buffer);
+        return m_renderer.uploadUniformBuffer(UniformBuffer<LightingUniforms>{m_lighting_uniform_buffer}, frame,
+                                              uniforms);
     }
 
     void InstancedTriangleManyLightsSample::render(RenderContext& context)
@@ -478,76 +501,125 @@ namespace kera
             return;
         }
 
-        if (!m_geometry_pipeline.isValid() || !m_lighting_pipeline.isValid() || !m_scene_render_target.isValid() ||
-            !m_geometry_descriptor_set.isValid() || !m_lighting_descriptor_set.isValid())
+        const auto frame = context.frame();
+        const auto geometry_slot = m_renderer.getUniformRingBufferSlot(m_geometry_uniform_buffer, frame);
+        const auto lighting_slot = m_renderer.getUniformRingBufferSlot(m_lighting_uniform_buffer, frame);
+        if (geometry_slot >= m_instance_buffers.size() ||
+            geometry_slot >= m_resources.geometry_descriptor_sets.size() ||
+            lighting_slot >= m_resources.lighting_descriptor_sets.size())
         {
-            sampleLogWarning("Render called before many-lights resources were initialized");
+            sampleLogError("Invalid many-lights frame slots.");
+            return;
+        }
+
+        // Each frame writes its own instance buffer and uniform slots.
+        const auto instance_buffer = m_instance_buffers[geometry_slot];
+        if (!uploadInstances(instance_buffer))
+        {
+            return;
+        }
+        if (!uploadGeometryUniforms(frame))
+        {
+            sampleLogError("Failed to upload many-lights geometry uniforms.");
+            return;
+        }
+        if (!uploadLightingUniforms(frame))
+        {
+            sampleLogError("Failed to upload many-lights lighting uniforms.");
             return;
         }
 
         // Render the grid once, then apply all lights to the resulting image.
-        context.recordTexture(m_scene_render_target, {0.0f, 0.0f, 0.0f, 1.0f},
-                              [this](RenderPassRecording& pass)
-                              {
-                                  pass.bindPipeline(m_geometry_pipeline);
-                                  pass.bindVertexBuffer(m_vertex_buffer);
-                                  pass.bindVertexBuffer(m_instance_buffer, 1);
-                                  pass.bindIndexBuffer(m_index_buffer);
-                                  pass.bindDescriptorSet(m_geometry_descriptor_set);
-                                  pass.drawIndexed(m_index_buffer.count, m_instance_count);
-                              });
+        if (!context.recordTexture(m_resources.scene_render_target, {0.0f, 0.0f, 0.0f, 1.0f},
+                                   [this, instance_buffer, geometry_slot](RenderPassRecording& pass)
+                                   { return drawGeometry(pass, instance_buffer, geometry_slot); }))
+        {
+            return;
+        }
 
         context.recordBackbuffer(getClearColor(),
-                                 [this](RenderPassRecording& pass)
+                                 [this, lighting_slot](RenderPassRecording& pass)
                                  {
-                                     pass.bindPipeline(m_lighting_pipeline);
-                                     pass.bindDescriptorSet(m_lighting_descriptor_set);
+                                     pass.bindPipeline(m_resources.lighting_pipeline);
+                                     pass.bindDescriptorSet(m_resources.lighting_descriptor_sets[lighting_slot]);
                                      pass.draw(IndexedMesh{m_fullscreen_vertex_buffer, m_fullscreen_index_buffer});
                                  });
     }
 
-    void InstancedTriangleManyLightsSample::destroyRenderResources()
+    bool InstancedTriangleManyLightsSample::drawGeometry(RenderPassRecording& pass, BufferHandle instance_buffer,
+                                                         uint32_t slot)
     {
-        if (m_lighting_descriptor_set.isValid())
+        if (!pass.bindPipeline(m_resources.geometry_pipeline))
         {
-            m_renderer.destroyDescriptorSet(m_lighting_descriptor_set);
-            m_lighting_descriptor_set = {};
+            return false;
         }
 
-        if (m_geometry_descriptor_set.isValid())
+        if (!pass.bindVertexBuffer(m_vertex_buffer))
         {
-            m_renderer.destroyDescriptorSet(m_geometry_descriptor_set);
-            m_geometry_descriptor_set = {};
+            return false;
         }
 
-        if (m_lighting_pipeline.isValid())
+        if (!pass.bindVertexBuffer(instance_buffer, 1))
         {
-            m_renderer.destroyGraphicsPipeline(m_lighting_pipeline);
-            m_lighting_pipeline = {};
+            return false;
         }
 
-        if (m_geometry_pipeline.isValid())
+        if (!pass.bindIndexBuffer(m_index_buffer))
         {
-            m_renderer.destroyGraphicsPipeline(m_geometry_pipeline);
-            m_geometry_pipeline = {};
+            return false;
         }
 
-        if (m_scene_render_target.isValid())
+        if (!pass.bindDescriptorSet(m_resources.geometry_descriptor_sets[slot]))
         {
-            m_renderer.destroyRenderTarget(m_scene_render_target);
-            m_scene_render_target = {};
+            return false;
         }
 
-        if (m_scene_texture.isValid())
+        const bool drawn = pass.drawIndexed(m_index_buffer.count, m_instance_count);
+        return drawn;
+    }
+
+    void InstancedTriangleManyLightsSample::destroyRenderResources(RenderResources& resources)
+    {
+        for (auto set : resources.lighting_descriptor_sets)
         {
-            m_renderer.destroyTexture(m_scene_texture);
-            m_scene_texture = {};
+            m_renderer.destroyDescriptorSet(set);
+        }
+        resources.lighting_descriptor_sets.clear();
+
+        for (auto set : resources.geometry_descriptor_sets)
+        {
+            m_renderer.destroyDescriptorSet(set);
+        }
+        resources.geometry_descriptor_sets.clear();
+
+        if (resources.lighting_pipeline.isValid())
+        {
+            m_renderer.destroyGraphicsPipeline(resources.lighting_pipeline);
+            resources.lighting_pipeline = {};
         }
 
-        if (m_scene_depth_texture.isValid())
+        if (resources.geometry_pipeline.isValid())
         {
-            m_renderer.destroyTexture(m_scene_depth_texture);
-            m_scene_depth_texture = {};
+            m_renderer.destroyGraphicsPipeline(resources.geometry_pipeline);
+            resources.geometry_pipeline = {};
+        }
+
+        if (resources.scene_render_target.isValid())
+        {
+            m_renderer.destroyRenderTarget(resources.scene_render_target);
+            resources.scene_render_target = {};
+        }
+
+        if (resources.scene_texture.isValid())
+        {
+            m_renderer.destroyTexture(resources.scene_texture);
+            resources.scene_texture = {};
+        }
+
+        if (resources.scene_depth_texture.isValid())
+        {
+            m_renderer.destroyTexture(resources.scene_depth_texture);
+            resources.scene_depth_texture = {};
         }
     }
 
@@ -556,7 +628,7 @@ namespace kera
         sampleLogInfo("Cleaning up " + std::string(getName()));
         m_initialized = false;
 
-        destroyRenderResources();
+        destroyRenderResources(m_resources);
 
         if (m_scene_sampler.isValid())
         {
@@ -588,11 +660,14 @@ namespace kera
             m_fullscreen_vertex_buffer = {};
         }
 
-        if (m_instance_buffer.isValid())
+        for (auto buffer : m_instance_buffers)
         {
-            m_renderer.destroyBuffer(m_instance_buffer);
-            m_instance_buffer = {};
+            if (buffer.isValid())
+            {
+                m_renderer.destroyBuffer(buffer);
+            }
         }
+        m_instance_buffers.clear();
 
         if (m_index_buffer.isValid())
         {

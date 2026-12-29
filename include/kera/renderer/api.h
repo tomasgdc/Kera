@@ -1940,12 +1940,8 @@ namespace kera
 
         m_renderer.beginRenderPass(m_handle, desc);
         RenderPassRecording pass(*this);
-        if (!pass)
-        {
-            return false;
-        }
         static_cast<Draw&&>(draw)(pass);
-        return static_cast<bool>(pass);
+        return true;
     }
 
     template <typename Draw>
@@ -1958,12 +1954,8 @@ namespace kera
 
         m_renderer.beginRenderPass(m_handle, target, desc);
         RenderPassRecording pass(*this);
-        if (!pass)
-        {
-            return false;
-        }
         static_cast<Draw&&>(draw)(pass);
-        return static_cast<bool>(pass);
+        return true;
     }
 
     /// Writes descriptors immediately. The first failure stops the chain without undoing earlier writes.

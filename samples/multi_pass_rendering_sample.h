@@ -93,7 +93,6 @@ namespace kera
             std::vector<DescriptorSetHandle> shadow_comparison_sponza_scene_descriptor_sets;
             std::vector<DescriptorSetHandle> shadow_comparison_sponza_scene_double_sided_descriptor_sets;
             std::vector<DescriptorSetHandle> sponza_shadow_descriptor_sets;
-            std::vector<DescriptorSetHandle> sponza_shadow_double_sided_descriptor_sets;
         };
 
         // Frame execution, in recording order.
@@ -111,7 +110,8 @@ namespace kera
         bool resolveScene(FrameHandle frame, AttachmentPassTimingScope scope, TextureHandle source,
                           TextureHandle destination);
         bool showShadowComparison() const;
-        void drawComposite(RenderPassRecording& pass);
+        bool drawComposite(RenderPassRecording& pass);
+        bool drawCompositeView(RenderPassRecording& pass, GraphicsPipelineHandle pipeline, DescriptorSetHandle set);
         bool uploadSponzaUniforms(FrameHandle frame);
 
         struct SponzaBindings
@@ -204,7 +204,6 @@ namespace kera
         GraphicsPipelineHandle m_msaa_comparison_pipeline;
         GraphicsPipelineHandle m_shadow_comparison_pipeline;
         GraphicsPipelineHandle m_sponza_shadow_pipeline;
-        GraphicsPipelineHandle m_sponza_shadow_double_sided_pipeline;
         AttachmentPipelines m_attachment_pipelines;
         AttachmentResources m_attachment_resources;
         Extent2D m_render_extent{};

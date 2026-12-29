@@ -569,41 +569,52 @@ namespace kera
         {
             return false;
         }
-        context.recordBackbuffer(getClearColor(), [this](RenderPassRecording& pass) { drawComposite(pass); });
-        return endPerformanceTimingScope(context.frame(), kScope);
+        bool drew = false;
+        const bool recorded = context.recordBackbuffer(
+            getClearColor(), [this, &drew](RenderPassRecording& pass) { drew = drawComposite(pass); });
+        const bool timed = endPerformanceTimingScope(context.frame(), kScope);
+        return recorded && drew && timed;
     }
 
-    void MultiPassRenderingSample::drawComposite(RenderPassRecording& pass)
+    bool MultiPassRenderingSample::drawComposite(RenderPassRecording& pass)
     {
         const auto& config = m_active_config;
         const auto& sets = m_attachment_resources;
-        const auto draw = [this, &pass](GraphicsPipelineHandle pipeline, DescriptorSetHandle set)
-        {
-            pass.bindPipeline(pipeline);
-            pass.bindDescriptorSet(set);
-            pass.draw(IndexedMesh{m_fullscreen_vertex_buffer, m_fullscreen_index_buffer});
-        };
 
         if (config.shadows_enabled && config.preview_shadow_map)
         {
-            draw(m_shadow_preview_pipeline, sets.shadow_preview_descriptor_set);
+            return drawCompositeView(pass, m_shadow_preview_pipeline, sets.shadow_preview_descriptor_set);
         }
-        else if (config.shadows_enabled && config.preview_shadow_inset)
+        if (config.shadows_enabled && config.preview_shadow_inset)
         {
-            draw(m_shadow_inset_pipeline, sets.shadow_inset_descriptor_set);
+            return drawCompositeView(pass, m_shadow_inset_pipeline, sets.shadow_inset_descriptor_set);
         }
-        else if (showShadowComparison())
+        if (showShadowComparison())
         {
-            draw(m_shadow_comparison_pipeline, sets.shadow_comparison_descriptor_set);
+            return drawCompositeView(pass, m_shadow_comparison_pipeline, sets.shadow_comparison_descriptor_set);
         }
-        else if (config.preview_msaa_comparison && sets.msaa_reference_scene.isValid())
+        if (config.preview_msaa_comparison && sets.msaa_reference_scene.isValid())
         {
-            draw(m_msaa_comparison_pipeline, sets.msaa_comparison_descriptor_set);
+            return drawCompositeView(pass, m_msaa_comparison_pipeline, sets.msaa_comparison_descriptor_set);
         }
-        else
+        return drawCompositeView(pass, m_composite_pipeline, sets.composite_descriptor_set);
+    }
+
+    bool MultiPassRenderingSample::drawCompositeView(RenderPassRecording& pass, GraphicsPipelineHandle pipeline,
+                                                     DescriptorSetHandle set)
+    {
+        if (!pass.bindPipeline(pipeline))
         {
-            draw(m_composite_pipeline, sets.composite_descriptor_set);
+            return false;
         }
+
+        if (!pass.bindDescriptorSet(set))
+        {
+            return false;
+        }
+
+        const bool drawn = pass.draw(IndexedMesh{m_fullscreen_vertex_buffer, m_fullscreen_index_buffer});
+        return drawn;
     }
 
     bool MultiPassRenderingSample::scheduleCapture(FrameHandle frame)
@@ -916,8 +927,6 @@ namespace kera
         }
 
         success &= createSponzaShadowPipeline(m_sponza_shadow_pipeline, "Attachment Playground Sponza Shadow Pipeline");
-        success &= createSponzaShadowPipeline(m_sponza_shadow_double_sided_pipeline,
-                                              "Attachment Playground Sponza Shadow Double-Sided Pipeline");
         return success;
     }
 
@@ -1169,8 +1178,6 @@ namespace kera
 
         success &=
             createSponzaShadowSets(slot_count, m_sponza_shadow_pipeline, resources.sponza_shadow_descriptor_sets);
-        success &= createSponzaShadowSets(slot_count, m_sponza_shadow_double_sided_pipeline,
-                                          resources.sponza_shadow_double_sided_descriptor_sets);
         return success;
     }
 
@@ -1637,7 +1644,7 @@ namespace kera
               &resources.msaa_reference_sponza_scene_descriptor_sets,
               &resources.msaa_reference_sponza_scene_double_sided_descriptor_sets,
               &resources.sponza_scene_descriptor_sets, &resources.sponza_scene_double_sided_descriptor_sets,
-              &resources.sponza_shadow_descriptor_sets, &resources.sponza_shadow_double_sided_descriptor_sets})
+              &resources.sponza_shadow_descriptor_sets})
         {
             if (!destroyDescriptorSets(*group))
             {
@@ -2260,9 +2267,7 @@ namespace kera
         switch (mode)
         {
             case SceneMode::SHADOW:
-                return {double_sided ? m_sponza_shadow_double_sided_pipeline : m_sponza_shadow_pipeline,
-                        double_sided ? sets.sponza_shadow_double_sided_descriptor_sets
-                                     : sets.sponza_shadow_descriptor_sets};
+                return {m_sponza_shadow_pipeline, sets.sponza_shadow_descriptor_sets};
             case SceneMode::MSAA_REFERENCE:
                 return {double_sided ? pipelines.msaa_reference_sponza_scene_double_sided
                                      : pipelines.msaa_reference_sponza_scene,
@@ -2490,12 +2495,6 @@ namespace kera
         {
             m_renderer.destroySampler(m_scene_sampler);
             m_scene_sampler = {};
-        }
-
-        if (m_sponza_shadow_double_sided_pipeline.isValid())
-        {
-            m_renderer.destroyGraphicsPipeline(m_sponza_shadow_double_sided_pipeline);
-            m_sponza_shadow_double_sided_pipeline = {};
         }
 
         if (m_sponza_shadow_pipeline.isValid())

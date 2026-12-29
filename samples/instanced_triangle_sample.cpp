@@ -127,20 +127,27 @@ namespace kera
         }
 
         m_instance_count = 50;
-        std::vector<TriangleInstance> instance_data(m_instance_count);
-        for (uint32_t i = 0; i < m_instance_count; ++i)
-        {
-            instance_data[i].model_matrix = glm::translate(glm::mat4(1.0f), gridPosition(i));
-        }
-
-        m_instance_buffer = m_renderer.createVertexBuffer(instance_data).handle;
-        if (!m_instance_buffer.isValid())
+        m_uniform_buffer = m_renderer.createUniformBuffer<Uniforms>();
+        if (!m_uniform_buffer.isValid())
         {
             return false;
         }
-        m_uniform_buffer = m_renderer.createUniformBuffer<Uniforms>();
 
-        return m_uniform_buffer.isValid();
+        const auto ring_info = m_renderer.getUniformRingBufferInfo(m_uniform_buffer.handle);
+        m_instance_buffers.resize(ring_info.slot_count);
+        for (auto& buffer : m_instance_buffers)
+        {
+            buffer = m_renderer.createBuffer({
+                .size = m_instance_count * sizeof(TriangleInstance),
+                .usage = EBufferUsageKind::VERTEX,
+                .memory_access = EMemoryAccess::CPU_WRITE,
+            });
+            if (!buffer.isValid())
+            {
+                return false;
+            }
+        }
+        return !m_instance_buffers.empty();
     }
 
     bool InstancedTriangleSample::createPipeline()
@@ -204,23 +211,21 @@ namespace kera
 
     void InstancedTriangleSample::update(float delta_time)
     {
-        if (!m_instance_buffer.isValid())
-        {
-            return;
-        }
-
         m_rotation_angle += delta_time * 45.0f;
         if (m_rotation_angle >= 360.0f)
         {
             m_rotation_angle -= 360.0f;
         }
+    }
 
+    bool InstancedTriangleSample::uploadInstances(BufferHandle instance_buffer)
+    {
         const float angle_radians = glm::radians(m_rotation_angle);
         void* mapped_data = nullptr;
-        if (!m_renderer.mapBuffer(m_instance_buffer, &mapped_data))
+        if (!m_renderer.mapBuffer(instance_buffer, &mapped_data))
         {
             sampleLogError("Failed to map instance buffer for update.");
-            return;
+            return false;
         }
 
         TriangleInstance* data = static_cast<TriangleInstance*>(mapped_data);
@@ -230,58 +235,46 @@ namespace kera
             data[i].model_matrix = animatedTransform(i, angle_radians);
         }
 
-        m_renderer.unmapBuffer(m_instance_buffer);
-    }
-
-    DescriptorSetHandle InstancedTriangleSample::prepareUniforms(FrameHandle frame)
-    {
-        const auto uniforms = cameraUniforms(m_rotation_angle);
-        if (!m_renderer.uploadUniformBuffer(m_uniform_buffer, frame, uniforms))
-        {
-            sampleLogError("Failed to upload instanced triangle uniforms.");
-            return {};
-        }
-
-        const auto uniform_buffer_slot = m_renderer.getUniformRingBufferSlot(m_uniform_buffer.handle, frame);
-        if (uniform_buffer_slot >= m_uniform_descriptor_sets.size())
-        {
-            return {};
-        }
-
-        const auto uniform_descriptor_set = m_uniform_descriptor_sets[uniform_buffer_slot];
-        auto writer = m_renderer.updateDescriptors(uniform_descriptor_set, frame);
-        writer.uniform(instancedTriangleShader::kGlobalParams, m_uniform_buffer);
-
-        if (!checkDescriptorUpdate(writer))
-        {
-            sampleLogError("Failed to update instanced triangle uniform descriptor.");
-            return {};
-        }
-
-        return uniform_descriptor_set;
+        m_renderer.unmapBuffer(instance_buffer);
+        return true;
     }
 
     void InstancedTriangleSample::render(RenderContext& context)
     {
         if (!m_pipeline.isValid() || !m_vertex_buffer.isValid() || !m_index_buffer.isValid() ||
-            !m_instance_buffer.isValid() || !m_uniform_buffer.isValid() || m_uniform_descriptor_sets.empty())
+            !m_uniform_buffer.isValid() || m_uniform_descriptor_sets.empty())
         {
             sampleLogWarning("Render called before Instanced Triangle resources were initialized");
             return;
         }
 
-        const auto uniform_descriptor_set = prepareUniforms(context.frame());
-        if (!uniform_descriptor_set.isValid())
+        const auto frame = context.frame();
+        // The acquired frame slot is safe to write; earlier frames use other instance buffers.
+        const auto slot = m_renderer.getUniformRingBufferSlot(m_uniform_buffer.handle, frame);
+        if (slot >= m_instance_buffers.size() || slot >= m_uniform_descriptor_sets.size())
         {
             return;
         }
 
+        const auto instance_buffer = m_instance_buffers[slot];
+        if (!uploadInstances(instance_buffer))
+        {
+            return;
+        }
+        const auto uniforms = cameraUniforms(m_rotation_angle);
+        if (!m_renderer.uploadUniformBuffer(m_uniform_buffer, frame, uniforms))
+        {
+            sampleLogError("Failed to upload instanced triangle uniforms.");
+            return;
+        }
+        const auto uniform_descriptor_set = m_uniform_descriptor_sets[slot];
+
         context.recordBackbuffer(getClearColor(),
-                                 [this, uniform_descriptor_set](RenderPassRecording& pass)
+                                 [this, instance_buffer, uniform_descriptor_set](RenderPassRecording& pass)
                                  {
                                      pass.bindPipeline(m_pipeline);
                                      pass.bindVertexBuffer(m_vertex_buffer);
-                                     pass.bindVertexBuffer(m_instance_buffer, 1);
+                                     pass.bindVertexBuffer(instance_buffer, 1);
                                      pass.bindIndexBuffer(m_index_buffer);
                                      pass.bindDescriptorSet(uniform_descriptor_set);
                                      pass.drawIndexed(m_index_buffer.count, m_instance_count);
@@ -312,11 +305,14 @@ namespace kera
             m_uniform_buffer = {};
         }
 
-        if (m_instance_buffer.isValid())
+        for (auto buffer : m_instance_buffers)
         {
-            m_renderer.destroyBuffer(m_instance_buffer);
-            m_instance_buffer = {};
+            if (buffer.isValid())
+            {
+                m_renderer.destroyBuffer(buffer);
+            }
         }
+        m_instance_buffers.clear();
 
         if (m_index_buffer.isValid())
         {

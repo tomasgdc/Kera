@@ -38,13 +38,13 @@ namespace kera
         bool createGeometry();
         bool createPipeline();
         bool createUniformSets();
-        DescriptorSetHandle prepareUniforms(FrameHandle frame);
+        bool uploadInstances(BufferHandle instance_buffer);
 
         Renderer& m_renderer;
         ShaderProgramHandle m_shader_program;
         BufferHandle m_vertex_buffer;
         IndexBuffer<uint16_t> m_index_buffer;
-        BufferHandle m_instance_buffer;
+        std::vector<BufferHandle> m_instance_buffers;
         UniformBuffer<Uniforms> m_uniform_buffer;
         std::vector<DescriptorSetHandle> m_uniform_descriptor_sets;
         uint32_t m_instance_count;

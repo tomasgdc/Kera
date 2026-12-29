@@ -8,6 +8,7 @@
 #include "sample_utils.h"
 
 #include <string>
+#include <utility>
 
 namespace kera
 {
@@ -164,10 +165,22 @@ namespace kera
             return false;
         }
 
-        destroyRenderResources();
-        m_render_extent = extent;
+        RenderResources candidate;
+        if (!createRenderResources(extent, candidate))
+        {
+            destroyRenderResources(candidate);
+            return false;
+        }
 
-        m_scene_texture = m_renderer.createTexture({
+        destroyRenderResources(m_resources);
+        m_resources = std::move(candidate);
+        m_render_extent = extent;
+        return true;
+    }
+
+    bool DamagedHelmetSample::createRenderResources(Extent2D extent, RenderResources& resources)
+    {
+        resources.scene_texture = m_renderer.createTexture({
             .width = extent.width,
             .height = extent.height,
             .format = ETextureFormat::RGBA8,
@@ -176,7 +189,7 @@ namespace kera
             .debug_name = stringView("DamagedHelmet Scene Texture"),
         });
 
-        m_scene_depth_texture = m_renderer.createTexture({
+        resources.scene_depth_texture = m_renderer.createTexture({
             .width = extent.width,
             .height = extent.height,
             .format = ETextureFormat::DEPTH32,
@@ -186,21 +199,31 @@ namespace kera
             .debug_name = stringView("DamagedHelmet Depth Texture"),
         });
 
-        if (!m_scene_texture.isValid() || !m_scene_depth_texture.isValid())
+        if (!resources.scene_texture.isValid() || !resources.scene_depth_texture.isValid())
         {
             return false;
         }
 
-        m_scene_render_target = m_renderer.createRenderTarget({
-            .color_texture = m_scene_texture,
-            .depth_texture = m_scene_depth_texture,
+        resources.scene_render_target = m_renderer.createRenderTarget({
+            .color_texture = resources.scene_texture,
+            .depth_texture = resources.scene_depth_texture,
             .debug_name = stringView("DamagedHelmet Render Target"),
         });
 
-        return m_scene_render_target.isValid() && createMeshPipeline() && createDisplayPipeline();
+        if (!resources.scene_render_target.isValid())
+        {
+            return false;
+        }
+
+        if (!createMeshPipeline(resources))
+        {
+            return false;
+        }
+
+        return createDisplayPipeline(resources);
     }
 
-    bool DamagedHelmetSample::createMeshPipeline()
+    bool DamagedHelmetSample::createMeshPipeline(RenderResources& resources)
     {
         const auto& material = m_model.material_factors;
         const bool transparent = material.alpha_mode == KERA_GLTF_ALPHA_BLEND;
@@ -208,7 +231,7 @@ namespace kera
         const auto mesh_pipeline = m_renderer.createPipeline({
             .shader_program = m_mesh_shader_program,
             .vertex_input = vertexLayout<GltfVertex>(),
-            .render_target = m_scene_render_target,
+            .render_target = resources.scene_render_target,
             .cull_mode = material.double_sided ? ECullModeKind::NONE : ECullModeKind::BACK,
             .front_face = EFrontFaceKind::CLOCKWISE,
             .blend_mode = transparent ? EBlendModeKind::ALPHA : EBlendModeKind::OPAQUE,
@@ -223,23 +246,23 @@ namespace kera
             return false;
         }
 
-        m_mesh_pipeline = *mesh_pipeline;
+        resources.mesh_pipeline = *mesh_pipeline;
 
         // Each in-flight frame binds its own uniform slot, but shares the material textures.
         const auto ring_info = m_renderer.getUniformRingBufferInfo(m_uniform_buffer.handle);
 
-        m_mesh_descriptor_sets.clear();
-        m_mesh_descriptor_sets.reserve(ring_info.slot_count);
+        resources.mesh_descriptor_sets.clear();
+        resources.mesh_descriptor_sets.reserve(ring_info.slot_count);
 
         for (uint32_t slot = 0; slot < ring_info.slot_count; ++slot)
         {
-            DescriptorSetHandle descriptor_set = m_renderer.createDescriptorSet(m_mesh_pipeline);
+            DescriptorSetHandle descriptor_set = m_renderer.createDescriptorSet(resources.mesh_pipeline);
             if (!descriptor_set.isValid())
             {
                 return false;
             }
 
-            m_mesh_descriptor_sets.push_back(descriptor_set);
+            resources.mesh_descriptor_sets.push_back(descriptor_set);
 
             auto writer = m_renderer.updateDescriptors(descriptor_set);
             writer.uniformSlot(damagedHelmetShader::kHelmetParams, m_uniform_buffer, slot);
@@ -254,7 +277,7 @@ namespace kera
         return true;
     }
 
-    bool DamagedHelmetSample::createDisplayPipeline()
+    bool DamagedHelmetSample::createDisplayPipeline(RenderResources& resources)
     {
         const auto display_pipeline = m_renderer.createPipeline({
             .shader_program = m_display_shader_program,
@@ -269,16 +292,16 @@ namespace kera
             return false;
         }
 
-        m_display_pipeline = *display_pipeline;
+        resources.display_pipeline = *display_pipeline;
 
-        m_display_descriptor_set = m_renderer.createDescriptorSet(m_display_pipeline);
-        if (!m_display_descriptor_set.isValid())
+        resources.display_descriptor_set = m_renderer.createDescriptorSet(resources.display_pipeline);
+        if (!resources.display_descriptor_set.isValid())
         {
             return false;
         }
 
-        auto writer = m_renderer.updateDescriptors(m_display_descriptor_set);
-        writer.sampledImage(damagedHelmetShader::kSceneTexture, m_scene_texture);
+        auto writer = m_renderer.updateDescriptors(resources.display_descriptor_set);
+        writer.sampledImage(damagedHelmetShader::kSceneTexture, resources.scene_texture);
         writer.sampler(helmet::kMaterialSampler, m_model.material_sampler);
 
         return checkDescriptorUpdate(writer);
@@ -302,7 +325,6 @@ namespace kera
         if (!recreateRenderResources(extent))
         {
             sampleLogError("Failed to resize DamagedHelmet render resources.");
-            m_initialized = false;
         }
     }
 
@@ -316,26 +338,30 @@ namespace kera
         return uniforms;
     }
 
-    void DamagedHelmetSample::drawScene(RenderPassRecording& pass, FrameHandle frame)
+    bool DamagedHelmetSample::drawScene(RenderPassRecording& pass, uint32_t slot)
     {
-        if (!m_renderer.uploadUniformBuffer(m_uniform_buffer, frame, frameUniforms()))
+        if (!pass.bindPipeline(m_resources.mesh_pipeline))
         {
-            sampleLogError("Failed to upload DamagedHelmet uniforms.");
-            return;
+            return false;
         }
 
-        const uint32_t slot = m_renderer.getUniformRingBufferSlot(m_uniform_buffer.handle, frame);
-        if (slot >= m_mesh_descriptor_sets.size())
+        if (!pass.bindVertexBuffer(m_model.vertex_buffer))
         {
-            sampleLogError("Invalid helmet uniform ring slot.");
-            return;
+            return false;
         }
 
-        pass.bindPipeline(m_mesh_pipeline);
-        pass.bindVertexBuffer(m_model.vertex_buffer);
-        pass.bindIndexBuffer(m_model.index_buffer, static_cast<EIndexFormat>(m_model.index_format));
-        pass.bindDescriptorSet(m_mesh_descriptor_sets[slot]);
-        pass.drawIndexed(m_model.index_count);
+        if (!pass.bindIndexBuffer(m_model.index_buffer, static_cast<EIndexFormat>(m_model.index_format)))
+        {
+            return false;
+        }
+
+        if (!pass.bindDescriptorSet(m_resources.mesh_descriptor_sets[slot]))
+        {
+            return false;
+        }
+
+        const bool drawn = pass.drawIndexed(m_model.index_count);
+        return drawn;
     }
 
     void DamagedHelmetSample::render(RenderContext& context)
@@ -345,22 +371,39 @@ namespace kera
             return;
         }
 
-        if (!m_mesh_pipeline.isValid() || !m_display_pipeline.isValid() || !m_scene_render_target.isValid() ||
-            m_mesh_descriptor_sets.empty() || !m_display_descriptor_set.isValid())
+        if (!m_resources.mesh_pipeline.isValid() || !m_resources.display_pipeline.isValid() ||
+            !m_resources.scene_render_target.isValid() || m_resources.mesh_descriptor_sets.empty() ||
+            !m_resources.display_descriptor_set.isValid())
         {
             sampleLogWarning("Render called before DamagedHelmet resources were initialized.");
             return;
         }
 
-        // Render into a sampleable color texture, then display it on the backbuffer.
-        context.recordTexture(m_scene_render_target, getClearColor(),
-                              [this, frame = context.frame()](RenderPassRecording& pass) { drawScene(pass, frame); });
+        if (!m_renderer.uploadUniformBuffer(m_uniform_buffer, context.frame(), frameUniforms()))
+        {
+            sampleLogError("Failed to upload DamagedHelmet uniforms.");
+            return;
+        }
+
+        const uint32_t slot = m_renderer.getUniformRingBufferSlot(m_uniform_buffer.handle, context.frame());
+        if (slot >= m_resources.mesh_descriptor_sets.size())
+        {
+            sampleLogError("Invalid helmet uniform ring slot.");
+            return;
+        }
+
+        // The display pass samples the color written by the scene pass.
+        if (!context.recordTexture(m_resources.scene_render_target, getClearColor(),
+                                   [this, slot](RenderPassRecording& pass) { return drawScene(pass, slot); }))
+        {
+            return;
+        }
 
         context.recordBackbuffer(getClearColor(),
                                  [this](RenderPassRecording& pass)
                                  {
-                                     pass.bindPipeline(m_display_pipeline);
-                                     pass.bindDescriptorSet(m_display_descriptor_set);
+                                     pass.bindPipeline(m_resources.display_pipeline);
+                                     pass.bindDescriptorSet(m_resources.display_descriptor_set);
                                      pass.draw(IndexedMesh{m_fullscreen_vertex_buffer, m_fullscreen_index_buffer});
                                  });
     }
@@ -370,14 +413,14 @@ namespace kera
         return {0.9f, 0.9f, 0.88f, 1.0f};
     }
 
-    void DamagedHelmetSample::destroyRenderResources()
+    void DamagedHelmetSample::destroyRenderResources(RenderResources& resources)
     {
-        if (m_display_descriptor_set.isValid())
+        if (resources.display_descriptor_set.isValid())
         {
-            m_renderer.destroyDescriptorSet(m_display_descriptor_set);
-            m_display_descriptor_set = {};
+            m_renderer.destroyDescriptorSet(resources.display_descriptor_set);
+            resources.display_descriptor_set = {};
         }
-        for (DescriptorSetHandle descriptor_set : m_mesh_descriptor_sets)
+        for (DescriptorSetHandle descriptor_set : resources.mesh_descriptor_sets)
         {
             if (descriptor_set.isValid())
             {
@@ -385,36 +428,36 @@ namespace kera
             }
         }
 
-        m_mesh_descriptor_sets.clear();
+        resources.mesh_descriptor_sets.clear();
 
-        if (m_display_pipeline.isValid())
+        if (resources.display_pipeline.isValid())
         {
-            m_renderer.destroyGraphicsPipeline(m_display_pipeline);
-            m_display_pipeline = {};
+            m_renderer.destroyGraphicsPipeline(resources.display_pipeline);
+            resources.display_pipeline = {};
         }
 
-        if (m_mesh_pipeline.isValid())
+        if (resources.mesh_pipeline.isValid())
         {
-            m_renderer.destroyGraphicsPipeline(m_mesh_pipeline);
-            m_mesh_pipeline = {};
+            m_renderer.destroyGraphicsPipeline(resources.mesh_pipeline);
+            resources.mesh_pipeline = {};
         }
 
-        if (m_scene_render_target.isValid())
+        if (resources.scene_render_target.isValid())
         {
-            m_renderer.destroyRenderTarget(m_scene_render_target);
-            m_scene_render_target = {};
+            m_renderer.destroyRenderTarget(resources.scene_render_target);
+            resources.scene_render_target = {};
         }
 
-        if (m_scene_depth_texture.isValid())
+        if (resources.scene_depth_texture.isValid())
         {
-            m_renderer.destroyTexture(m_scene_depth_texture);
-            m_scene_depth_texture = {};
+            m_renderer.destroyTexture(resources.scene_depth_texture);
+            resources.scene_depth_texture = {};
         }
 
-        if (m_scene_texture.isValid())
+        if (resources.scene_texture.isValid())
         {
-            m_renderer.destroyTexture(m_scene_texture);
-            m_scene_texture = {};
+            m_renderer.destroyTexture(resources.scene_texture);
+            resources.scene_texture = {};
         }
     }
 
@@ -445,7 +488,7 @@ namespace kera
         sampleLogInfo("Cleaning up " + std::string(getName()));
         m_initialized = false;
 
-        destroyRenderResources();
+        destroyRenderResources(m_resources);
         destroyLoadedResources();
 
         if (m_display_shader_program.isValid())
