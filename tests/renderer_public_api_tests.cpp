@@ -97,7 +97,7 @@ TEST(KeraRendererPublicApi, ComposesRegisteredVertexAndInstanceStreams)
                                  .vertex<MixedVertex>()
                                  .instance<InstanceTransform>("instance")
                                  .layout();
-    ASSERT_TRUE(kLayout.ok());
+    ASSERT_TRUE(kLayout);
     ASSERT_EQ(kLayout.binding_count, 3u);
     EXPECT_EQ(kLayout.bindings[1].input_rate, KERA_VERTEX_INPUT_RATE_VERTEX);
     EXPECT_EQ(kLayout.bindings[2].input_rate, KERA_VERTEX_INPUT_RATE_INSTANCE);
@@ -115,7 +115,7 @@ TEST(KeraRendererPublicApi, SelectsFieldsWithoutRepacking)
     using Error = kera::VertexInputLayout::Error;
     constexpr auto kLayout = kera::vertexLayout<MixedVertex>(3);
     constexpr auto kSubset = kLayout.only("tint");
-    ASSERT_TRUE(kSubset.ok());
+    ASSERT_TRUE(kSubset);
     EXPECT_EQ(kSubset.field_count, 1u);
     EXPECT_EQ(kSubset.fields[0].offset, offsetof(MixedVertex, tint));
     EXPECT_EQ(kSubset.bindings[0].stride, sizeof(MixedVertex));
@@ -129,12 +129,12 @@ TEST(KeraRendererPublicApi, RejectsOverflowWithoutPublishingPartialLayouts)
     using Layout = kera::VertexInputLayout;
     kera::VertexInputLayoutBuilder bindings;
     for (uint32_t i = 0; i < Layout::kMaxBindings; ++i) bindings.vertexBinding<PublicVertex>(i);
-    ASSERT_TRUE(bindings.layout().ok());
+    ASSERT_TRUE(bindings.layout());
     EXPECT_EQ(bindings.vertex<PublicVertex>().layout().error, Layout::Error::BINDING_CAPACITY);
 
     kera::VertexInputLayoutBuilder fields;
     for (size_t i = 0; i < Layout::kMaxFields; ++i) fields.field("position", 0, 0, KERA_VERTEX_FORMAT_FLOAT3);
-    ASSERT_TRUE(fields.layout().ok());
+    ASSERT_TRUE(fields.layout());
     const auto overflow = fields.instance<InstanceTransform>().layout();
     EXPECT_EQ(overflow.error, Layout::Error::FIELD_CAPACITY);
     EXPECT_EQ(overflow.view().field_count, 0u);
@@ -167,8 +167,16 @@ TEST(KeraRendererPublicApi, FailedSelectionNeverReachesAnInputlessPipeline)
     ASSERT_EQ(failed.view().binding_count, 1u);
     EXPECT_EQ(failed.view().bindings[0].stride, 0u);
     EXPECT_EQ(renderer.validateVertexInputLayout({}, {}).issue_count, 0u);
+    const auto mismatch = renderer.createPipeline({.shader_program = {1, 1}, .vertex_input = failed});
+    ASSERT_FALSE(mismatch);
+    EXPECT_EQ(mismatch.error().code(), kera::ErrorCode::VERTEX_LAYOUT_MISMATCH);
+    EXPECT_STREQ(mismatch.error().message(), "Unknown vertex field selection.");
     EXPECT_TRUE(renderer.createGraphicsPipeline({}).isValid());
     EXPECT_EQ(calls, 2);
+    auto created = renderer.createPipeline({.shader_program = {1, 1}});
+    ASSERT_TRUE(created);
+    EXPECT_TRUE(created.value().isValid());
+    EXPECT_EQ(calls, 3);
 }
 
 static_assert(kera::IndexElement<uint16_t> && kera::IndexElement<uint32_t>);
@@ -299,14 +307,14 @@ TEST(KeraRendererPublicApi, TypedUniformValidationPrecedesDescriptorWrites)
     EXPECT_EQ(renderer.validateUniformLayout<PublicVertex>({}, "params").issue_count, 0u);
     auto writer = renderer.updateDescriptors({});
     writer.uniform("params", kera::UniformBuffer<PublicVertex>{});
-    EXPECT_FALSE(writer.ok());
+    EXPECT_FALSE(writer);
     EXPECT_EQ(writer.validationReport().issue_count, 1u);
     EXPECT_EQ(writes, 0);
-    EXPECT_TRUE(renderer.updateDescriptors({}).uniform("params", kera::UniformBuffer<float>{}).ok());
+    EXPECT_TRUE(renderer.updateDescriptors({}).uniform("params", kera::UniformBuffer<float>{}));
     EXPECT_EQ(writes, 1);
     api.struct_size = KERA_RENDERER_API_V1_SIZE_THROUGH(destroy_gpu_timings);
     EXPECT_EQ(renderer.validateUniformLayout<PublicVertex>({}, "params").issue_count, 1u);
-    EXPECT_TRUE(renderer.updateDescriptors({}).uniform<PublicVertex>("params", KeraBufferHandle{}).ok());
+    EXPECT_TRUE(renderer.updateDescriptors({}).uniform<PublicVertex>("params", KeraBufferHandle{}));
     EXPECT_EQ(writes, 2);
 }
 
@@ -583,15 +591,15 @@ TEST(KeraRendererPublicApi, FrameUniformUsesAlignedSlotAndCachesOnlyLayoutChecks
     kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&state), &api);
     const kera::UniformBuffer<float> camera{{1, 1}, 3};
     const KeraDescriptorSetHandle set{3, 1};
-    EXPECT_TRUE(renderer.updateDescriptors(set, {2, 1}).uniform("camera", camera).ok());
+    EXPECT_TRUE(renderer.updateDescriptors(set, {2, 1}).uniform("camera", camera));
     EXPECT_EQ(state.offset, 512u);
-    EXPECT_TRUE(renderer.updateDescriptors(set, {1, 1}).uniform("camera", camera).ok());
+    EXPECT_TRUE(renderer.updateDescriptors(set, {1, 1}).uniform("camera", camera));
     EXPECT_EQ(state.offset, 256u);
     EXPECT_EQ(state.checks, 1);
-    EXPECT_TRUE(renderer.updateDescriptors(set, {1, 1}).uniform("camera", camera, 0).ok());
+    EXPECT_TRUE(renderer.updateDescriptors(set, {1, 1}).uniform("camera", camera, 0));
     EXPECT_EQ(state.offset, 0u);
-    EXPECT_TRUE(renderer.updateDescriptors({3, 2}).uniform("camera", camera).ok());
-    EXPECT_TRUE(renderer.updateDescriptors({3, 2}).uniform("other", camera).ok());
+    EXPECT_TRUE(renderer.updateDescriptors({3, 2}).uniform("camera", camera));
+    EXPECT_TRUE(renderer.updateDescriptors({3, 2}).uniform("other", camera));
     EXPECT_EQ(state.checks, 3);
     auto invalid = renderer.updateDescriptors(set, {3, 1});
     invalid.uniform("camera", camera);
@@ -602,9 +610,9 @@ TEST(KeraRendererPublicApi, FrameUniformUsesAlignedSlotAndCachesOnlyLayoutChecks
     ASSERT_EQ(writer.validationReport().issue_count, 1u);
     EXPECT_STREQ(writer.validationReport().issues[0].name.data, "albedo");
     EXPECT_EQ(state.writes, 5);
-    EXPECT_TRUE(renderer.updateDescriptors(set).uniformSlot("camera", camera, 2).ok());
+    EXPECT_TRUE(renderer.updateDescriptors(set).uniformSlot("camera", camera, 2));
     EXPECT_EQ(state.offset, 512u);
-    EXPECT_FALSE(renderer.updateDescriptors(set).uniformSlot<float>("camera", camera.handle, 3).ok());
+    EXPECT_FALSE(renderer.updateDescriptors(set).uniformSlot<float>("camera", camera.handle, 3));
     EXPECT_EQ(state.writes, 6);
 }
 
@@ -641,9 +649,123 @@ TEST(KeraRendererPublicApi, LoadsDefaultAndNamedShaderPasses)
         return 1;
     };
     EXPECT_TRUE(renderer.addShaderSearchDirectory("shaders"));
-    EXPECT_TRUE(renderer.loadShader("triangle.slang").isValid());
+    EXPECT_TRUE(renderer.loadShader("triangle.slang"));
     const auto source = renderer.shaderFile("triangle.slang");
     EXPECT_TRUE(source.graphics("sceneVertex", "sceneFragment", "Scene").isValid());
     EXPECT_TRUE(source.graphics().isValid());
     EXPECT_EQ(calls, 3);
+}
+
+TEST(KeraRendererPublicApi, ResultOperatorsAccessTheStoredValue)
+{
+    struct Payload
+    {
+        int count;
+    };
+    auto result = kera::Result<Payload>::success({1});
+    ASSERT_TRUE(result);
+    result->count = 2;
+    EXPECT_EQ(&*result, &result.value());
+    const auto& view = result;
+    static_assert(std::is_same_v<decltype(*view), const Payload&>);
+    static_assert(std::is_same_v<decltype(view.operator->()), const Payload*>);
+    static_assert(std::is_same_v<decltype(*std::move(view)), const Payload&&>);
+    EXPECT_EQ(view->count, 2);
+}
+
+TEST(KeraRendererPublicApi, ResultsSupportMoveOnlyOwnersAndVoid)
+{
+    auto result = kera::Result<kera::Renderer>::success(kera::Renderer{});
+    ASSERT_TRUE(result);
+    auto moved = std::move(result);
+    auto renderer = *std::move(moved);
+    auto shader = renderer.loadShader("missing.slang");
+    ASSERT_FALSE(shader);
+    EXPECT_EQ(shader.error().code(), kera::ErrorCode::INVALID_STATE);
+    auto status = kera::Result<void>::failure(shader.error());
+    EXPECT_FALSE(status);
+    EXPECT_STREQ(status.error().message(), shader.error().message());
+    EXPECT_TRUE(kera::Result<void>::success());
+    EXPECT_TRUE(!status);
+    EXPECT_TRUE(!shader);
+}
+
+TEST(KeraRendererPublicApi, LegacyCreationDoesNotGuessBackendFailureCauses)
+{
+    KeraRendererApiV1 api{};
+    api.destroy = +[](KeraRenderer*) {};
+    api.create_graphics_shader_program =
+        +[](KeraRenderer*, const KeraGraphicsShaderProgramDesc*) { return KeraShaderProgramHandle{}; };
+    api.validate_vertex_input_layout = +[](const KeraRenderer*, KeraShaderProgramHandle, KeraVertexInputLayout)
+    { return KeraRendererValidationReport{}; };
+    api.create_graphics_pipeline =
+        +[](KeraRenderer*, const KeraGraphicsPipelineCreateDesc*) { return KeraGraphicsPipelineHandle{}; };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&api), &api);
+    EXPECT_EQ(renderer.loadShader(nullptr).error().code(), kera::ErrorCode::INVALID_ARGUMENT);
+    auto shader = renderer.loadShader("bad.slang");
+    ASSERT_FALSE(shader);
+    EXPECT_EQ(shader.error().code(), kera::ErrorCode::BACKEND_FAILURE);
+    EXPECT_NE(std::string(shader.error().message()).find("bad.slang"), std::string::npos);
+    EXPECT_EQ(renderer.createPipeline({}).error().code(), kera::ErrorCode::INVALID_HANDLE);
+    auto pipeline = renderer.createPipeline({.shader_program = {1, 1}});
+    ASSERT_FALSE(pipeline);
+    EXPECT_EQ(pipeline.error().code(), kera::ErrorCode::BACKEND_FAILURE);
+}
+
+TEST(KeraRendererPublicApi, CheckedCreationPreservesBackendErrorsWithoutPrevalidation)
+{
+    kera::Renderer empty;
+    EXPECT_EQ(empty.validateVertexInputLayout({}, {}).issue_count, 1u);
+    KeraRendererApiV1 api{};
+    api.struct_size = sizeof(api);
+    api.destroy = +[](KeraRenderer*) {};
+    api.create_graphics_shader_program_checked =
+        +[](KeraRenderer*, const KeraGraphicsShaderProgramDesc*, KeraError* error)
+    {
+        *error = {KERA_ERROR_SHADER_COMPILATION_FAILED, "Missing entry point"};
+        return KeraShaderProgramHandle{};
+    };
+    api.create_graphics_pipeline_checked = +[](KeraRenderer*, const KeraGraphicsPipelineCreateDesc*, KeraError* error)
+    {
+        *error = {KERA_ERROR_REFLECTION_MISSING, "Missing reflection"};
+        return KeraGraphicsPipelineHandle{};
+    };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&api), &api);
+    const auto shader = renderer.loadShader("bad.slang");
+    const auto pipeline = renderer.createPipeline({.shader_program = {1, 1}});
+    ASSERT_FALSE(shader);
+    ASSERT_FALSE(pipeline);
+    EXPECT_EQ(shader.error().code(), kera::ErrorCode::SHADER_COMPILATION_FAILED);
+    EXPECT_STREQ(shader.error().message(), "Missing entry point");
+    EXPECT_EQ(pipeline.error().code(), kera::ErrorCode::REFLECTION_MISSING);
+    EXPECT_STREQ(pipeline.error().message(), "Missing reflection");
+}
+
+TEST(KeraRendererPublicApi, CheckedAbiRejectsMissingInputs)
+{
+    const auto* api = keraGetRendererApiV1();
+    ASSERT_TRUE(KERA_RENDERER_API_HAS_MEMBER(api, create_graphics_shader_program_checked));
+    ASSERT_TRUE(KERA_RENDERER_API_HAS_MEMBER(api, create_graphics_pipeline_checked));
+    KeraError error{};
+    EXPECT_FALSE(api->create_graphics_shader_program_checked(nullptr, nullptr, &error).isValid());
+    EXPECT_EQ(error.code, KERA_ERROR_INVALID_ARGUMENT);
+    EXPECT_NE(error.message[0], '\0');
+    EXPECT_FALSE(api->create_graphics_pipeline_checked(nullptr, nullptr, &error).isValid());
+    EXPECT_EQ(error.code, KERA_ERROR_INVALID_ARGUMENT);
+}
+
+TEST(KeraRendererPublicApi, MovingSuccessfulResultDestroysOwnerExactlyOnce)
+{
+    int destroyed = 0;
+    KeraRendererApiV1 api{};
+    api.destroy = +[](KeraRenderer* renderer) { ++*reinterpret_cast<int*>(renderer); };
+    {
+        auto result =
+            kera::Result<kera::Renderer>::success(kera::Renderer(reinterpret_cast<KeraRenderer*>(&destroyed), &api));
+        auto moved = std::move(result);
+        ASSERT_TRUE(moved);
+        EXPECT_TRUE(moved->isValid());
+        EXPECT_EQ(destroyed, 0);
+    }
+    EXPECT_EQ(destroyed, 1);
 }

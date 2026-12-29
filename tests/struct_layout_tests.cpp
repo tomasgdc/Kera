@@ -161,7 +161,7 @@ TEST(KeraStructLayout, RecursiveUniformContracts)
     ASSERT_TRUE(kera::parseSlangReflectionMetadata(kJson, reflection));
     auto validate = [&]
     { return kera::validateUniformLayout(&reflection, "scene", kera::detail::uniformLayout<layoutTests::Lighting>()); };
-    ASSERT_TRUE(validate().ok());
+    ASSERT_TRUE(validate());
     auto& fields = reflection.bindings.at(0).uniform_members;
     auto& lights = fields.at(0).members.at(0);
     lights.dimensions.at(0).count = 3;

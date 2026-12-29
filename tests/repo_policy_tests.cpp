@@ -106,6 +106,8 @@ TEST(KeraRepoPolicy, PublicAbiHeadersAreStlFree)
     const std::filesystem::path root = sourceRoot();
     const std::vector<std::filesystem::path> public_headers{
         root / "include/kera/kera.h",
+        root / "include/kera/result.h",
+        root / "include/kera/error_codes.h",
         root / "include/kera/struct_layout.h",
         root / "include/kera/shader_type_traits.h",
         root / "include/kera/renderer/api.h",
@@ -143,7 +145,7 @@ TEST(KeraRepoPolicy, SamplesUsePublicKeraApiOnly)
         "kera/renderer/gltf_loader.h",
         "kera/renderer/reflection_contracts.h",
         "kera/renderer/descriptors.h",
-        "kera/renderer/result.h",
+        "kera/renderer/validation.h",
         "kera/renderer/backend/",
         "kera/utilities/logger.h",
         "kera/core/",
@@ -172,6 +174,8 @@ TEST(KeraRepoPolicy, LoggingRulesStayBehindLoggerFacade)
     const std::filesystem::path allowed_spdlog_file = normalized(root / "src/utilities/logger.cpp");
     const std::vector<std::filesystem::path> public_logging_headers{
         root / "include/kera/kera.h",
+        root / "include/kera/result.h",
+        root / "include/kera/error_codes.h",
         root / "include/kera/struct_layout.h",
         root / "include/kera/shader_type_traits.h",
         root / "include/kera/renderer/api.h",

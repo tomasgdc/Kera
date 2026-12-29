@@ -341,14 +341,14 @@ TEST(KeraReflectionContracts, UniformValidationComparesNamesOffsetsSizesAndTypes
         {{"position", 8}, 0, 16, 1, 1, 4},
     };
     const KeraUniformLayout layout{32, fields, 2};
-    EXPECT_TRUE(kera::validateUniformLayout(&reflection, "camera", layout).ok());
-    EXPECT_TRUE(kera::validateUniformLayout(&reflection, "camera", {32, nullptr, 0}).ok());
-    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "camera", {16, nullptr, 0}).ok());
-    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "camera", {32, nullptr, 2}).ok());
-    EXPECT_FALSE(kera::validateUniformLayout(nullptr, "camera", layout).ok());
-    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "missing", layout).ok());
+    EXPECT_TRUE(kera::validateUniformLayout(&reflection, "camera", layout));
+    EXPECT_TRUE(kera::validateUniformLayout(&reflection, "camera", {32, nullptr, 0}));
+    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "camera", {16, nullptr, 0}));
+    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "camera", {32, nullptr, 2}));
+    EXPECT_FALSE(kera::validateUniformLayout(nullptr, "camera", layout));
+    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "missing", layout));
     const uint32_t wrong_set = 2;
-    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "camera", layout, &wrong_set).ok());
+    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "camera", layout, &wrong_set));
 
     fields[0].name = {"extra", 5};
     fields[1].offset = 16;
@@ -370,9 +370,9 @@ TEST(KeraReflectionContracts, UniformValidationComparesNamesOffsetsSizesAndTypes
     reflection.bindings.push_back(binding);
     reflection.bindings.back().space = 2;
     reflection.bindings.back().uniform_size = 64;
-    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "camera", {32, nullptr, 0}).ok());
+    EXPECT_FALSE(kera::validateUniformLayout(&reflection, "camera", {32, nullptr, 0}));
     const uint32_t second_set = 2;
-    EXPECT_TRUE(kera::validateUniformLayout(&reflection, "camera", {64, nullptr, 0}, &second_set).ok());
+    EXPECT_TRUE(kera::validateUniformLayout(&reflection, "camera", {64, nullptr, 0}, &second_set));
 }
 
 TEST(KeraReflectionContracts, BuildsValidatedVertexInputLayoutAndDescriptorUpdates)
@@ -380,7 +380,7 @@ TEST(KeraReflectionContracts, BuildsValidatedVertexInputLayoutAndDescriptorUpdat
     const kera::SlangReflectionMetadata reflection = makeTriangleReflection();
     const kera::VertexInputLayoutBuildResult result = build(makeValidBuilder(), reflection);
 
-    ASSERT_TRUE(result.ok()) << result.errorMessage();
+    ASSERT_TRUE(result) << result.errorMessage();
     ASSERT_EQ(result.layout().bindings.size(), 1u);
     ASSERT_EQ(result.layout().attributes.size(), 2u);
     EXPECT_EQ(result.layout().bindings.front().stride, sizeof(Vertex));
@@ -398,21 +398,21 @@ TEST(KeraReflectionContracts, BuildsValidatedVertexInputLayoutAndDescriptorUpdat
                                                  .uniform<Uniforms>("globalParams", buffer)
                                                  .sampledImage("sceneTexture", texture)
                                                  .sampler("sceneSampler", sampler);
-    EXPECT_TRUE(update.ok());
+    EXPECT_TRUE(update);
 
     const kera::DescriptorSetUpdate failed_update =
         renderer.updateDescriptors(descriptor_set).sampledImage("globalParams", texture);
-    EXPECT_FALSE(failed_update.ok());
+    EXPECT_FALSE(failed_update);
     EXPECT_FALSE(failed_update.errorMessage().empty());
-    EXPECT_FALSE(failed_update.report().ok());
+    EXPECT_FALSE(failed_update.report());
     ASSERT_EQ(failed_update.report().issues.size(), 1u);
-    EXPECT_EQ(failed_update.report().issues.front().code, kera::ERendererErrorCode::VALIDATION_FAILED);
+    EXPECT_EQ(failed_update.report().issues.front().code, kera::ErrorCode::VALIDATION_FAILED);
     EXPECT_EQ(failed_update.report().issues.front().category, kera::ERendererValidationCategory::DESCRIPTOR);
-    EXPECT_FALSE(failed_update.result().ok());
-    EXPECT_EQ(failed_update.result().errorCode(), kera::ERendererErrorCode::VALIDATION_FAILED);
-    EXPECT_FALSE(renderer.tryCreateGraphicsShaderProgram({}).ok());
-    EXPECT_FALSE(renderer.tryCreateGraphicsPipeline({}).ok());
-    EXPECT_FALSE(renderer.tryCreateDescriptorSet({0, 1}).ok());
+    EXPECT_FALSE(failed_update.result());
+    EXPECT_EQ(failed_update.result().error().code(), kera::ErrorCode::VALIDATION_FAILED);
+    EXPECT_FALSE(renderer.tryCreateGraphicsShaderProgram({}));
+    EXPECT_FALSE(renderer.tryCreateGraphicsPipeline({}));
+    EXPECT_FALSE(renderer.tryCreateDescriptorSet({0, 1}));
 }
 
 TEST(KeraReflectionContracts, BuildRejectsInvalidVertexInputLayouts)
@@ -424,43 +424,37 @@ TEST(KeraReflectionContracts, BuildRejectsInvalidVertexInputLayouts)
                            .vertexBinding<Vertex>(0)
                            .field("position", 0, offsetof(Vertex, position), kera::EVertexFormat::FLOAT3)
                            .field("color", 0, offsetof(Vertex, color), kera::EVertexFormat::FLOAT3),
-                       reflection)
-                     .ok());
+                       reflection));
 
     EXPECT_FALSE(build(kera::ReflectedVertexInputLayoutBuilder{}
                            .vertexBinding(0, 0)
                            .field("position", 0, offsetof(Vertex, position), kera::EVertexFormat::FLOAT3)
                            .field("color", 0, offsetof(Vertex, color), kera::EVertexFormat::FLOAT3),
-                       reflection)
-                     .ok());
+                       reflection));
 
     EXPECT_FALSE(build(kera::ReflectedVertexInputLayoutBuilder{}
                            .vertexBinding<Vertex>(0)
                            .field("missingPosition", 0, offsetof(Vertex, position), kera::EVertexFormat::FLOAT3)
                            .field("color", 0, offsetof(Vertex, color), kera::EVertexFormat::FLOAT3),
-                       reflection)
-                     .ok());
+                       reflection));
 
     EXPECT_FALSE(build(kera::ReflectedVertexInputLayoutBuilder{}
                            .vertexBinding<Vertex>(0)
                            .field("position", 1, offsetof(Vertex, position), kera::EVertexFormat::FLOAT3)
                            .field("color", 0, offsetof(Vertex, color), kera::EVertexFormat::FLOAT3),
-                       reflection)
-                     .ok());
+                       reflection));
 
     EXPECT_FALSE(build(kera::ReflectedVertexInputLayoutBuilder{}
                            .vertexBinding<Vertex>(0)
                            .field("position", 0, offsetof(Vertex, position), kera::EVertexFormat::FLOAT2)
                            .field("color", 0, offsetof(Vertex, color), kera::EVertexFormat::FLOAT3),
-                       reflection)
-                     .ok());
+                       reflection));
 
     EXPECT_FALSE(build(kera::ReflectedVertexInputLayoutBuilder{}
                            .vertexBinding<Vertex>(0)
                            .field("position", 0, offsetof(Vertex, position), kera::EVertexFormat::FLOAT3)
                            .field("position", 0, offsetof(Vertex, color), kera::EVertexFormat::FLOAT3),
-                       reflection)
-                     .ok());
+                       reflection));
 
     EXPECT_FALSE(build(kera::ReflectedVertexInputLayoutBuilder{}
                            .debugName("Unused Field Test")
@@ -468,20 +462,19 @@ TEST(KeraReflectionContracts, BuildRejectsInvalidVertexInputLayouts)
                            .field("position", 0, offsetof(Vertex, position), kera::EVertexFormat::FLOAT3)
                            .field("color", 0, offsetof(Vertex, color), kera::EVertexFormat::FLOAT3)
                            .field("uv", 0, 0, kera::EVertexFormat::FLOAT2),
-                       reflection)
-                     .ok());
+                       reflection));
 }
 
 TEST(KeraReflectionContracts, BuildRejectsMissingOrAmbiguousVertexEntryReflection)
 {
     kera::SlangReflectionMetadata missing_vertex_reflection = makeTriangleReflection();
     missing_vertex_reflection.entry_points.clear();
-    EXPECT_FALSE(build(makeValidBuilder(), missing_vertex_reflection).ok());
+    EXPECT_FALSE(build(makeValidBuilder(), missing_vertex_reflection));
 
     kera::SlangReflectionMetadata ambiguous_vertex_reflection = makeTriangleReflection();
     ambiguous_vertex_reflection.entry_points.push_back(ambiguous_vertex_reflection.entry_points.front());
     ambiguous_vertex_reflection.entry_points.back().name = "otherVertexMain";
-    EXPECT_FALSE(build(makeValidBuilder(), ambiguous_vertex_reflection).ok());
+    EXPECT_FALSE(build(makeValidBuilder(), ambiguous_vertex_reflection));
 }
 
 TEST(KeraReflectionContracts, BuildExpandsMatrixInputs)
@@ -497,7 +490,7 @@ TEST(KeraReflectionContracts, BuildExpandsMatrixInputs)
                   .field("model_matrix", 1, offsetof(InstanceData, model_matrix), kera::EVertexFormat::FLOAT4X4),
               reflection);
 
-    ASSERT_TRUE(result.ok()) << result.errorMessage();
+    ASSERT_TRUE(result) << result.errorMessage();
     ASSERT_EQ(result.layout().attributes.size(), 6u);
     for (size_t i = 2; i < 6; ++i)
     {
@@ -520,19 +513,19 @@ TEST(KeraReflectionContracts, ChecksMatrixShapeAndExpandedByteRange)
     { return kera::buildValidatedVertexInputLayout(reflection, {.bindings = bindings, .fields = fields}); };
 
     // Padding can make a vector's binding large enough for a matrix, but the shape still differs.
-    EXPECT_FALSE(validate().ok());
+    EXPECT_FALSE(validate());
     fields[0].format = kera::EVertexFormat::FLOAT4X4;
-    EXPECT_TRUE(validate().ok());
+    EXPECT_TRUE(validate());
     inputs.front().location_count = 1;
-    EXPECT_FALSE(validate().ok());
+    EXPECT_FALSE(validate());
     inputs.front().location_count = 4;
     bindings[0].stride = 16;
-    EXPECT_FALSE(validate().ok());
+    EXPECT_FALSE(validate());
     bindings[0].stride = 64;
     fields[0].offset = 4;
-    EXPECT_FALSE(validate().ok());
+    EXPECT_FALSE(validate());
     fields[0].offset = UINT32_MAX;
-    EXPECT_FALSE(validate().ok());
+    EXPECT_FALSE(validate());
 }
 
 TEST(KeraReflectionContracts, AmbiguousFieldsRequireParameterName)
@@ -550,13 +543,11 @@ TEST(KeraReflectionContracts, AmbiguousFieldsRequireParameterName)
 
     EXPECT_FALSE(build(kera::ReflectedVertexInputLayoutBuilder{}.vertexBinding<Vertex>(0).field(
                            "position", 0, offsetof(Vertex, position), kera::EVertexFormat::FLOAT3),
-                       reflection)
-                     .ok());
+                       reflection));
 
     EXPECT_TRUE(build(kera::ReflectedVertexInputLayoutBuilder{}
                           .vertexBinding<Vertex>(0)
                           .fieldIn("vertex", "position", 0, offsetof(Vertex, position), kera::EVertexFormat::FLOAT3)
                           .fieldIn("instance", "position", 0, offsetof(Vertex, color), kera::EVertexFormat::FLOAT3),
-                      reflection)
-                    .ok());
+                      reflection));
 }
