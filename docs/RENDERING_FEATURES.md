@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Rendering features
 
-Use multiple passes when one draw needs the result of an earlier draw.
+Use multiple passes when one rendering step needs the output of another.
 For example, render a scene to a texture, then sample that texture to apply
 a fullscreen effect. End the first pass before sampling its output.
 
@@ -36,7 +36,7 @@ pipeline and draw commands with two passes:
 
 1. **Scene pass:** draw the mesh into a color texture. Use depth to determine
    which surfaces are visible.
-2. **Fullscreen pass:** sample that color texture and draw it to the window.
+2. **Fullscreen pass:** sample the color texture and display the result in the window.
    Change the fragment shader to apply an effect without redrawing the mesh.
 
 The remaining sections are independent examples. You can follow them in any order.
@@ -560,7 +560,7 @@ A single flat triangle has nothing to cast a visible shadow onto. Use geometry
 at different depths for both draws to see the effect.
 
 The scene shader compares projected depth with the stored light depth.
-Use matching light transforms in both passes. For cutout materials the
+Use matching light transforms in both passes. For cutout materials, the
 [glTF shadow pass](../samples/multi_pass_rendering_sample.cpp) also needs UVs
 and an alpha test; position alone would cast a solid silhouette.
 
@@ -602,7 +602,7 @@ resource setup. Use `createAttachmentTexture()` for each texture:
 | `msaaColor` (only at 4x) | RGBA8 | 4 | Color attachment |
 | `sceneDepth` | DEPTH32 | `samples` | Depth/stencil attachment |
 
-Use the same width and height for all three. Do not request `SAMPLED` or
+Give all three textures the same width and height. Do not request `SAMPLED` or
 `TRANSFER_SRC` usage on `msaaColor`. Kera enables the transfer operations
 needed for the resolve internally.
 
@@ -744,7 +744,7 @@ if (use4x && !renderer.resolveAttachmentTexture(frame, msaaColor, resolved, &err
 }
 ```
 
-Bind `resolved` to `sceneTexture` in both modes. At 1x the pass writes directly
+Bind `resolved` to `sceneTexture` in both modes. At 1x, the pass writes directly
 to it. At 4x, resolve **after** ending the pass. This operation resolves color,
 not depth; the source and destination must be distinct and match in format and size.
 
@@ -978,5 +978,5 @@ if (renderer.takeCompletedGpuTimings(completed))
 }
 ```
 
-A missing result is not a zero-duration pass. For an end-to-end timing
+If a timing result is missing, do not report the pass as taking zero time. For an end-to-end timing
 check, use the [performance smoke option](../README.md#other-build-options).

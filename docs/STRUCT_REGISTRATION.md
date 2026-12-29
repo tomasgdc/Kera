@@ -12,9 +12,9 @@ Slang reflection describes the shader. Registration describes your C++ type.
 It does not upload data, reorder members or add padding.
 
 - **Vertices:** register the fields, then [generate a layout](RENDERER_API.md#automatic-vertex-layouts).
-- **Uniforms:** register for [field-by-field checks](RENDERER_API.md#uniform-layout-validation).
+- **Uniforms:** register the struct to enable [field-by-field checks](RENDERER_API.md#uniform-layout-validation).
   Without registration, Kera checks only the total byte size.
-- **Buffer uploads only:** registration is not required. Use standard-layout,
+- **Buffer uploads only:** you do not need to register the struct. Use standard-layout,
   trivially copyable values.
 
 [Member macros](#choose-a-member-macro) · [Custom types](#shader-type-deduction) ·
@@ -43,7 +43,7 @@ KERA_STRUCT(game::Camera,
 );
 ```
 
-This is a **uniform** example. The shader expects `float3 position` and
+In this **uniform** example, the shader expects `float3 position` and
 `float exposure`. For a [vertex layout](RENDERER_API.md#automatic-vertex-layouts),
 use only supported vertex formats: `float2`, `float3`, `float4` or packed `float4x4`.
 
@@ -140,5 +140,5 @@ static_assert(CameraLayout::member_count == 2);
 static_assert(CameraLayout::members[1].offset == offsetof(game::Camera, exposure));
 ```
 
-`members` follows registration order. Each array or nested struct is one
-entry.
+The `members` array lists fields in registration order. Each array or nested
+struct occupies one entry.

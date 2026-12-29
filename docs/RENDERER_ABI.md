@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Renderer ABI policy
 
-Writing a C++ application? Start with the [renderer guide](RENDERER_API.md).
+For C++ applications, start with the [renderer guide](RENDERER_API.md).
 Use this page when calling the C function table directly or changing the
 interface between the application and the shared library.
 
@@ -81,10 +81,10 @@ callback explicitly if you need a layout check before writing.
 
 ## Lifetime rules
 
-- Borrowed views must stay alive for the duration of the call.
-- Handles are opaque; consumers should pass them back unchanged.
-- Renderer-owned resources must be destroyed through the same renderer.
-- `KeraRendererApiV1::destroy` owns renderer teardown for ABI consumers.
+- Keep the data referenced by borrowed views alive until the call returns.
+- Treat handles as opaque values. Pass them back to the renderer unchanged.
+- Destroy each resource through the renderer that created it.
+- Call `KeraRendererApiV1::destroy` to release the renderer.
 - The renderer owns validation reports. Copy any messages you need before the next
   validation call or before destroying the renderer.
 

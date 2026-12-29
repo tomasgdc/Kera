@@ -6,9 +6,9 @@ SPDX-License-Identifier: Apache-2.0
 # Kera
 
 Kera is a cross-platform C++20 rendering library built on Vulkan 1.3 and SDL3.
-Kera compiles Slang shaders at runtime. It reads the shader declarations
-through reflection, so you don't have to repeat attribute locations or
-descriptor binding numbers in C++.
+It compiles Slang shaders at runtime and uses reflection to read their
+declarations. You do not need to repeat attribute locations or descriptor
+binding numbers in C++.
 
 [Build Kera](#build-kera) · [Run samples](#run-samples) · [Screenshots](#screenshots)
 
@@ -34,7 +34,8 @@ descriptor binding numbers in C++.
 
 ## Build Kera
 
-Install Git, CMake 3.25 or later, and the Vulkan SDK. You also need:
+Install Git, CMake 3.25 or later, and the Vulkan SDK. Then install the tools
+for your platform:
 
 - **Windows:** Visual Studio 2026 with the **Desktop development with C++** workload.
 - **Linux:** a C++20 compiler and Ninja.

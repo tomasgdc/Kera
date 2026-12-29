@@ -28,8 +28,8 @@ ctest --test-dir build/windows-debug -C Debug -L quick --output-on-failure
 ctest --test-dir build/linux-debug -L quick --output-on-failure
 ```
 
-Remove `-L quick` for the full suite. GPU smoke tests skip unless you set
-`KERA_RUN_GPU_SMOKE=1`. See [CTest labels](#ctest-labels) to narrow a failure
+Remove `-L quick` for the full suite. CTest skips GPU smoke tests unless you set
+`KERA_RUN_GPU_SMOKE=1`. See [CTest labels](#ctest-labels) to isolate a failure
 or [GPU smoke logs](#gpu-smoke-logs) to inspect a sample run.
 
 ## CTest labels
@@ -73,7 +73,7 @@ Select-String -Path 'build/windows-debug/samples/Debug/*_smoke.log' -SimpleMatch
 If tests pass but the image looks wrong, inspect the render passes in a frame
 capture. Start with sample 2 (Many Lights).
 
-RenderDoc capture through the repo script:
+Use the repository script to capture a frame in RenderDoc:
 
 ```powershell
 tools/CaptureKeraFrame.ps1 -Tool RenderDoc -SampleIndex 2 -Frames 2
@@ -85,7 +85,7 @@ Print the exact sample command without launching a capture tool:
 tools/CaptureKeraFrame.ps1 -Tool Print -SampleIndex 2 -Frames 2
 ```
 
-Nsight Graphics launch sheet:
+To generate a launch sheet for Nsight Graphics, run:
 
 ```powershell
 tools/CaptureKeraFrame.ps1 -Tool Nsight -SampleIndex 2 -Frames 2
@@ -146,7 +146,7 @@ and [descriptor updates](RENDERER_API.md#descriptor-updates).
 
 ## GitHub Actions
 
-The Windows build workflow runs two Windows jobs on the self-hosted Windows runner:
+The build workflow runs two native Windows jobs on a self-hosted runner:
 
 - `Windows debug validation` builds `kera_unit_tests` and runs
   `ctest --test-dir build/windows-debug -C Debug -L quick --output-on-failure`.

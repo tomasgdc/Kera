@@ -115,18 +115,19 @@ if (!created)
 const auto pipeline = *created;
 ```
 
-`Renderer::create()` returns a renderer. Check it with `isValid()`.
-In contrast, `loadShader()` and `createPipeline()` return `kera::Result<T>`.
-Check the result before accessing its contents:
+Use `isValid()` to check the renderer returned by `Renderer::create()`.
+Shader and pipeline creation work differently: `loadShader()`, `createPipeline()`
+and `createAttachmentPipeline()` return a `kera::Result<T>`. Check the result
+before using the handle:
 
 - On success, use `*result` or `result.value()` to access the value, or
-  `result->member` to access a member. To move an owner out of a result,
+  `result->member` to access a member. To move an owned value out of a result,
   use `*std::move(result)`.
 - On failure, use `result.error()` to inspect the error.
 
 A `Result<void>` reports success or failure without returning a value.
 
-Switch on `result.error().code()` rather than matching the message text.
+Use `result.error().code()` to handle errors rather than matching the message text.
 Each error stores up to 511 bytes of diagnostic text plus a null terminator. Slang compilation
 failures include compiler diagnostics. Pipeline creation distinguishes invalid
 programs, missing reflection and vertex layout mismatches. To see all issues,
@@ -137,6 +138,40 @@ returns an invalid handle without a diagnosis.
 The shader and pipeline results contain raw handles. You must destroy the
 pipeline before destroying its shader program. The lower-level methods
 `shaderFile(path).graphics()` and `createGraphicsPipeline()` return handles directly.
+
+### Create a pipeline for explicit attachments
+
+For a pass with [explicit attachments](RENDERING_FEATURES.md#explicit-attachments),
+specify the attachment formats and sample count instead of a render target.
+The following example assumes that `program` accepts a registered `SceneVertex`
+and that the pass uses one color attachment and one depth attachment:
+
+```cpp
+auto scene = renderer.createAttachmentPipeline({
+    .shader_program = program,
+    .vertex_input = kera::vertexLayout<SceneVertex>(),
+    .color_formats = {kera::ETextureFormat::RGBA8},
+    .depth_format = kera::ETextureFormat::DEPTH32,
+    .depth_test = true,
+    .depth_write = true,
+});
+```
+
+The descriptor owns its vertex layout and stores up to four color formats.
+List the formats in the same order as the pass's color attachments. The sample
+count must also match the pass. It defaults to one sample per pixel.
+
+- **Depth only:** omit `color_formats`.
+- **Color only:** omit `depth_format` and leave depth testing and writing disabled.
+- **Color and depth:** specify both formats. Enable depth testing and writing
+  separately as needed. Setting `depth_format` alone enables neither.
+
+Every pass needs at least one attachment. Choose vertex attributes that match
+the shader, even for a depth-only pass. Topology, culling, front-face winding
+and blending have the same defaults as in `createPipeline()`.
+
+If you provide a debug name, keep its storage alive until the call returns.
+The lower-level `createAttachmentGraphicsPipeline()` method remains available.
 
 ### Loading Slang shaders
 
