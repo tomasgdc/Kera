@@ -262,13 +262,14 @@ set(KERA_RENDERER_INTERNAL_HEADERS
     include/kera/renderer/reflection_contracts.h
     include/kera/renderer/gltf_loader.h
     include/kera/renderer/ktx_loader.h
-    include/kera/renderer/result.h
+    include/kera/renderer/validation.h
     include/kera/renderer/buffer.h
 )
 
 set(KERA_PUBLIC_API_HEADERS
     include/kera/shader_type_traits.h
     include/kera/kera.h
+    include/kera/error_codes.h
     include/kera/result.h
     include/kera/struct_layout.h
     include/kera/renderer/api.h
@@ -299,6 +300,7 @@ set(KERA_UTILITIES_HEADERS
 set(KERA_COMMON_HEADERS
     include/kera/shader_type_traits.h
     include/kera/kera.h
+    include/kera/error_codes.h
     include/kera/result.h
     include/kera/struct_layout.h
     include/kera/types.h
@@ -430,6 +432,7 @@ install(TARGETS kera
 
 install(FILES include/kera/kera.h
     include/kera/shader_type_traits.h
+    include/kera/error_codes.h
     include/kera/result.h
     include/kera/struct_layout.h
     DESTINATION include/kera
