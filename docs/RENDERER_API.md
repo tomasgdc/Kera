@@ -201,33 +201,61 @@ select the format from `uint16_t` or `uint32_t`.
 
 ### Every frame
 
-After processing events, acquire a frame. Skip drawing if it is invalid.
-Binding 0 matches the default slot in `vertexLayout<Vertex>()`.
+After processing events, acquire a frame. If acquisition fails, skip drawing
+and try again on the next iteration. By default, `bindVertexBuffer()` uses
+slot 0, which matches `vertexLayout<Vertex>()`.
 
 ```cpp
-auto frame = renderer.beginFrame();
-
-if (frame.isValid())
+if (auto frame = renderer.beginFrame())
 {
-    renderer.beginRenderPass(frame, {
+    auto pass = frame.beginRenderPass({
         .clear_color = {0.02f, 0.02f, 0.03f, 1.0f},
         .clear_depth = 1.0f,
     });
+    pass.bindPipeline(pipeline);
+    pass.bindVertexBuffer(mesh);
+    pass.bindIndexBuffer(triangles);
+    pass.drawIndexed(triangles.count);
+    pass.end();
 
-    renderer.bindPipeline(frame, pipeline);
-    renderer.bindVertexBuffer(frame, 0, mesh);
-    renderer.bindIndexBuffer(frame, triangles);
-
-    renderer.drawIndexed(frame, triangles.count);
-
-    renderer.endRenderPass(frame);
-
-    if (!renderer.endFrame(frame))
+    if (!frame.submit())
     {
         keraLog(KERA_LOG_LEVEL_ERROR, kera::stringView("Could not submit frame."));
     }
 }
 ```
+
+To render to an offscreen target first, insert the following code inside the
+`if` block, before `frame.beginRenderPass()`:
+
+```cpp
+frame.renderPass(target, [&](auto& pass) {
+    pass.bindPipeline(scenePipeline);
+    pass.bindDescriptorSet(descriptors); // set 0, using the current pipeline
+    pass.draw(kera::IndexedMesh{mesh, triangles});
+});
+```
+
+Omit `target` to render to the backbuffer. The default clear depth is 1.
+The callback receives a reference to the pass. When the callback returns,
+Kera ends the pass unless you already called `pass.end()`.
+
+- **Starting a pass:** Passes cannot overlap. If a pass is already open or
+  the frame or target is invalid, `beginRenderPass()` returns an inactive
+  pass. In the same circumstances, `renderPass()` skips the callback and
+  returns `false`.
+- **Recording commands:** A `true` result from `renderPass()` means the
+  callback ran. Check individual command results to detect invalid calls,
+  such as drawing without first binding a pipeline and an index buffer.
+  These results do not indicate whether the GPU completed the work.
+- **Submitting a frame:** Call `frame.submit()` explicitly. If a pass is
+  still open, submission returns `false`. End the pass and try again.
+  Once the backend receives the submission, all copies of the frame become
+  invalid, even if submission fails.
+
+Do not move or destroy the renderer while using the frame or its passes.
+You can pass a frame directly to functions that accept a `FrameHandle`,
+such as uniform upload functions.
 
 The sample splits this work across the [event loop](../samples/samples.cpp),
 [render pass helper](../samples/render_context.cpp) and

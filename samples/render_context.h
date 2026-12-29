@@ -28,6 +28,8 @@ namespace kera
             return m_rendered_backbuffer;
         }
 
+        /// Records the single backbuffer pass for this frame.
+        /// If @p draw leaves the pass open, the context renders the UI overlay before ending the pass.
         void recordBackbuffer(const ClearColorValue& clear_color,
                               const std::function<void(RenderPassRecording&)>& draw);
         void renderToBackbuffer(const ClearColorValue& clear_color, const std::function<void(FrameHandle)>& draw);

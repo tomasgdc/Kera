@@ -1230,6 +1230,8 @@ namespace kera
 
         /// Starts an update that selects the current ring slot for typed uniform buffers.
         DescriptorSetWriter updateDescriptors(KeraDescriptorSetHandle set, KeraFrameHandle frame) noexcept;
+        /// Acquires a frame for recording. Submit it explicitly with Frame::submit().
+        /// @return An invalid frame if acquisition fails or another frame is still active.
         [[nodiscard]] Frame beginFrame() noexcept;
 
         void beginRenderPass(KeraFrameHandle frame, const KeraRenderPassDesc& desc) noexcept
@@ -1550,10 +1552,12 @@ namespace kera
         const KeraRendererApiV1* m_api = nullptr;
     };
 
-    /// Non-owning view of an acquired frame. Copies share the same submission boundary.
+    /// A non-owning view of an acquired frame. All copies refer to the same frame.
+    /// @note Do not move or destroy the renderer while using the frame or any of its passes.
     class Frame
     {
     public:
+        /// Returns whether this frame is still active.
         bool isValid() const noexcept
         {
             return m_renderer.isValid() && m_serial == m_renderer.m_frame_serial && m_handle.isValid();
@@ -1564,36 +1568,52 @@ namespace kera
             return isValid();
         }
 
-        /// Interoperate with handle-based uploads and commands.
+        /// Returns the underlying handle for uploads and other handle-based commands.
         operator FrameHandle() const noexcept
         {
             return isValid() ? m_handle : FrameHandle{};
         }
 
+        /// Submits the frame to the backend.
+        /// @return @c false if the frame is invalid, a pass is open, or the backend rejects the submission.
+        /// @note If a pass is open, end it and retry. Once submission reaches the backend, all frame copies
+        /// become invalid, even if submission fails.
         bool submit() const noexcept
         {
             return isValid() && m_renderer.endFrame(m_handle);
         }
 
+        /// Begins a backbuffer pass with a default clear depth of 1.
+        /// @return An inactive pass if the frame is invalid or another pass is open.
         [[nodiscard]] RenderPassRecording beginRenderPass(const KeraRenderPassDesc& desc = {{}, 1.0f}) const noexcept;
+        /// Begins an offscreen pass on @p target.
+        /// @return An inactive pass if the frame or target is invalid, or if another pass is open.
         [[nodiscard]] RenderPassRecording beginRenderPass(RenderTargetHandle target,
                                                           const KeraRenderPassDesc& desc = {{}, 1.0f}) const noexcept;
 
+        /// Records a backbuffer pass with default clear values.
+        /// @return @c true if the callback was invoked. The pass ends automatically when @p draw returns.
         template <typename Draw>
         bool renderPass(Draw&& draw) const
         {
             return renderPass(KeraRenderPassDesc{{}, 1.0f}, static_cast<Draw&&>(draw));
         }
 
+        /// Records an offscreen pass with default clear values.
+        /// @return @c true if the callback was invoked. The pass ends automatically when @p draw returns.
         template <typename Draw>
         bool renderPass(RenderTargetHandle target, Draw&& draw) const
         {
             return renderPass(target, KeraRenderPassDesc{{}, 1.0f}, static_cast<Draw&&>(draw));
         }
 
+        /// Records a backbuffer pass with the supplied clear values.
+        /// @return @c true if the callback was invoked. The pass ends automatically when @p draw returns.
         template <typename Draw>
         bool renderPass(const KeraRenderPassDesc& desc, Draw&& draw) const;
 
+        /// Records an offscreen pass with the supplied clear values.
+        /// @return @c true if the callback was invoked. The pass ends automatically when @p draw returns.
         template <typename Draw>
         bool renderPass(RenderTargetHandle target, const KeraRenderPassDesc& desc, Draw&& draw) const;
 
@@ -1610,6 +1630,7 @@ namespace kera
         uint64_t m_serial;
     };
 
+    /// Non-owning pair of typed buffers for RenderPassRecording::draw().
     template <BufferElement V, IndexElement I>
     struct IndexedMesh
     {
@@ -1617,7 +1638,8 @@ namespace kera
         IndexBuffer<I> indices;
     };
 
-    /// Ends the pass on scope exit, including early returns. Never submits the frame.
+    /// Ends the pass when it goes out of scope, without submitting the frame.
+    /// @note A command returns @c true if it was forwarded to the backend. This does not indicate GPU completion.
     class RenderPassRecording
     {
     public:
@@ -1628,11 +1650,13 @@ namespace kera
             end();
         }
 
+        /// Returns whether this pass is still active and accepts commands.
         explicit operator bool() const noexcept
         {
             return m_frame.isValid() && m_frame.m_renderer.m_in_pass && m_serial == m_frame.m_renderer.m_pass_serial;
         }
 
+        /// Ends the pass explicitly. Returns @c false if the pass is no longer active.
         bool end() noexcept
         {
             if (!*this)
@@ -1644,6 +1668,7 @@ namespace kera
             return true;
         }
 
+        /// Selects the graphics pipeline for subsequent descriptor bindings and draws.
         bool bindPipeline(GraphicsPipelineHandle pipeline) noexcept
         {
             if (!*this || !pipeline.isValid())
@@ -1655,6 +1680,8 @@ namespace kera
             return true;
         }
 
+        /// Binds @p set at index 0 using the current graphics pipeline.
+        /// @pre Bind a graphics pipeline in this pass before binding a descriptor set.
         bool bindDescriptorSet(DescriptorSetHandle set) noexcept
         {
             if (!*this || !m_frame.m_renderer.m_pipeline.isValid() || !set.isValid())
@@ -1666,12 +1693,14 @@ namespace kera
             return true;
         }
 
+        /// Binds a typed vertex stream to @p slot, starting at byte offset @p offset.
         template <BufferElement T>
         bool bindVertexBuffer(VertexBuffer<T> buffer, uint32_t slot = 0, size_t offset = 0) noexcept
         {
             return bindVertexBuffer(buffer.handle, slot, offset);
         }
 
+        /// Binds a raw vertex buffer. The offset is measured in bytes.
         bool bindVertexBuffer(BufferHandle buffer, uint32_t slot = 0, size_t offset = 0) noexcept
         {
             if (!*this || !buffer.isValid())
@@ -1683,12 +1712,14 @@ namespace kera
             return true;
         }
 
+        /// Infers the index format from the element type. The offset is measured in bytes.
         template <IndexElement T>
         bool bindIndexBuffer(IndexBuffer<T> buffer, size_t offset = 0) noexcept
         {
             return bindIndexBuffer(buffer.handle, detail::IndexTraits<T>::kFormat, offset);
         }
 
+        /// Binds a raw index buffer with an explicit format and byte offset.
         bool bindIndexBuffer(BufferHandle buffer, EIndexFormat format, size_t offset = 0) noexcept
         {
             if (!*this || !buffer.isValid())
@@ -1700,6 +1731,8 @@ namespace kera
             return true;
         }
 
+        /// Draws @p count indices per instance using the current bindings.
+        /// @pre Bind a pipeline and an index buffer in this pass. Both @p count and @p instances must be nonzero.
         bool drawIndexed(uint32_t count, uint32_t instances = 1) noexcept
         {
             if (!*this || !m_frame.m_renderer.m_pipeline.isValid() || !m_frame.m_renderer.m_has_indices || !count ||
@@ -1712,6 +1745,8 @@ namespace kera
             return true;
         }
 
+        /// Binds the vertex buffer at slot 0 and draws all indices in @p mesh.
+        /// @pre Bind a compatible graphics pipeline first.
         template <BufferElement V, IndexElement I>
         bool draw(const IndexedMesh<V, I>& mesh, uint32_t instances = 1) noexcept
         {
