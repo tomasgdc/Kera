@@ -110,23 +110,37 @@ namespace kera
 
     bool InstancedTriangleManyLightsSample::createShaderPrograms()
     {
-        const auto source = m_renderer.shaderFile(manyLightsShader::kPath);
+        const auto geometry_shader =
+            m_renderer.loadShader(manyLightsShader::kPath, manyLightsShader::kGeometryVertexEntryPoint,
+                                  manyLightsShader::kGeometryFragmentEntryPoint);
 
-        m_geometry_shader_program =
-            source.graphics(manyLightsShader::kGeometryVertexEntryPoint, manyLightsShader::kGeometryFragmentEntryPoint);
+        if (!geometry_shader)
+        {
+            sampleLogError(geometry_shader.error().message());
+            return false;
+        }
 
-        if (!m_geometry_shader_program.isValid() ||
-            !validateSampleUniform<GeometryUniforms>(m_renderer, m_geometry_shader_program,
+        m_geometry_shader_program = *geometry_shader;
+
+        if (!validateSampleUniform<GeometryUniforms>(m_renderer, m_geometry_shader_program,
                                                      manyLightsShader::kGeometryParams))
         {
             return false;
         }
 
-        m_lighting_shader_program = source.graphics(manyLightsShader::kFullscreenVertexEntryPoint,
-                                                    manyLightsShader::kLightingFragmentEntryPoint);
+        const auto lighting_shader =
+            m_renderer.loadShader(manyLightsShader::kPath, manyLightsShader::kFullscreenVertexEntryPoint,
+                                  manyLightsShader::kLightingFragmentEntryPoint);
 
-        return m_lighting_shader_program.isValid() &&
-               validateSampleUniform<LightingUniforms>(m_renderer, m_lighting_shader_program,
+        if (!lighting_shader)
+        {
+            sampleLogError(lighting_shader.error().message());
+            return false;
+        }
+
+        m_lighting_shader_program = *lighting_shader;
+
+        return validateSampleUniform<LightingUniforms>(m_renderer, m_lighting_shader_program,
                                                        manyLightsShader::kLightingParams);
     }
 
@@ -138,9 +152,11 @@ namespace kera
             {{0.0f, 0.32f, 0.0f}, {0.15f, 0.3f, 1.0f}},
         };
         const std::vector<uint16_t> indices = {0, 1, 2};
+
         m_vertex_buffer = m_renderer.createVertexBuffer(vertices).handle;
         if (!m_vertex_buffer.isValid()) return false;
         m_index_buffer = m_renderer.createIndexBuffer(indices);
+
         if (!m_index_buffer.isValid()) return false;
 
         m_instance_count = 120;
@@ -159,8 +175,10 @@ namespace kera
         const auto& fullscreen_vertices = fullscreenTriangleVertices();
         const auto& fullscreen_indices = fullscreenTriangleIndices();
         m_fullscreen_vertex_buffer = m_renderer.createVertexBuffer(fullscreen_vertices);
+
         if (!m_fullscreen_vertex_buffer.isValid()) return false;
         m_fullscreen_index_buffer = m_renderer.createIndexBuffer(fullscreen_indices);
+
         if (!m_fullscreen_index_buffer.isValid()) return false;
 
         m_geometry_uniform_buffer = m_renderer.createBuffer({
@@ -244,7 +262,7 @@ namespace kera
                                                             .instance<TriangleInstance>("instance")
                                                             .layout();
 
-        m_geometry_pipeline = m_renderer.createGraphicsPipeline({
+        const auto geometry_pipeline = m_renderer.createPipeline({
             .shader_program = m_geometry_shader_program,
             .vertex_input = geometry_vertex_input,
             .render_target = m_scene_render_target,
@@ -253,12 +271,16 @@ namespace kera
             .depth_write = true,
         });
 
-        if (!m_geometry_pipeline.isValid())
+        if (!geometry_pipeline)
         {
+            sampleLogError(geometry_pipeline.error().message());
             return false;
         }
 
+        m_geometry_pipeline = *geometry_pipeline;
+
         m_geometry_descriptor_set = m_renderer.createDescriptorSet(m_geometry_pipeline);
+
         if (!m_geometry_descriptor_set.isValid() ||
             !checkDescriptorUpdate(
                 m_renderer.updateDescriptors(m_geometry_descriptor_set)
@@ -269,18 +291,22 @@ namespace kera
 
         const VertexInputLayout lighting_vertex_input = vertexLayout<FullscreenTriangleVertex>();
 
-        m_lighting_pipeline = m_renderer.createGraphicsPipeline({
+        const auto lighting_pipeline = m_renderer.createPipeline({
             .shader_program = m_lighting_shader_program,
             .vertex_input = lighting_vertex_input,
             .cull_mode = ECullModeKind::NONE,
         });
 
-        if (!m_lighting_pipeline.isValid())
+        if (!lighting_pipeline)
         {
+            sampleLogError(lighting_pipeline.error().message());
             return false;
         }
 
+        m_lighting_pipeline = *lighting_pipeline;
+
         m_lighting_descriptor_set = m_renderer.createDescriptorSet(m_lighting_pipeline);
+
         if (!m_lighting_descriptor_set.isValid())
         {
             return false;

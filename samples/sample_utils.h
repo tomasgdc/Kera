@@ -47,7 +47,7 @@ namespace kera
             const std::string name = issue.name.size ? std::string(issue.name.data, issue.name.size) : "<unknown>";
             sampleLogError("Descriptor '" + name + "': " + std::string(issue.message.data, issue.message.size));
         }
-        return writer.ok();
+        return static_cast<bool>(writer);
     }
 
     template <BufferElement T>
