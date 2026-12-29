@@ -92,36 +92,32 @@ namespace kera
             }
         }
 
-        bool ok() const noexcept
-        {
-            return m_ok;
-        }
         explicit operator bool() const noexcept
         {
-            return ok();
+            return m_ok;
         }
 
         T& value() & noexcept
         {
-            assert(ok());
+            assert(m_ok);
             return m_value;
         }
 
         const T& value() const& noexcept
         {
-            assert(ok());
+            assert(m_ok);
             return m_value;
         }
 
         T&& value() && noexcept
         {
-            assert(ok());
+            assert(m_ok);
             return static_cast<T&&>(m_value);
         }
 
         const Error& error() const noexcept
         {
-            assert(!ok());
+            assert(!m_ok);
             return m_error;
         }
 
@@ -153,17 +149,13 @@ namespace kera
         {
             return failure(Error(code, message));
         }
-        bool ok() const noexcept
+        explicit operator bool() const noexcept
         {
             return m_ok;
         }
-        explicit operator bool() const noexcept
-        {
-            return ok();
-        }
         const Error& error() const noexcept
         {
-            assert(!ok());
+            assert(!m_ok);
             return m_error;
         }
 
