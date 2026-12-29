@@ -141,6 +141,24 @@ TEST(KeraRendererPublicApi, RejectsOverflowWithoutPublishingPartialLayouts)
     EXPECT_EQ(overflow.view().field_count, 0u);
 }
 
+TEST(KeraRendererPublicApi, RejectsOutOfBoundsCountsInManualVertexLayouts)
+{
+    using Layout = kera::VertexInputLayout;
+    const Layout too_many_bindings{.binding_count = Layout::kMaxBindings + 1};
+    const Layout too_many_fields{.field_count = Layout::kMaxFields + 1};
+
+    EXPECT_FALSE(too_many_bindings);
+    EXPECT_FALSE(too_many_fields.only("position"));
+    const auto binding_report = too_many_bindings.validationReport();
+    ASSERT_EQ(binding_report.issue_count, 1u);
+    EXPECT_STREQ(binding_report.issues[0].message.data, "Vertex binding capacity exceeded.");
+    const auto field_report = too_many_fields.validationReport();
+    ASSERT_EQ(field_report.issue_count, 1u);
+    EXPECT_STREQ(field_report.issues[0].message.data, "Vertex field capacity exceeded.");
+    EXPECT_EQ(too_many_bindings.view().bindings[0].stride, 0u);
+    EXPECT_EQ(too_many_fields.view().field_count, 0u);
+}
+
 TEST(KeraRendererPublicApi, FailedSelectionNeverReachesAnInputlessPipeline)
 {
     int calls = 0;
