@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <type_traits>
 
@@ -768,4 +769,194 @@ TEST(KeraRendererPublicApi, MovingSuccessfulResultDestroysOwnerExactlyOnce)
         EXPECT_EQ(destroyed, 0);
     }
     EXPECT_EQ(destroyed, 1);
+}
+
+namespace
+{
+    struct RecordingTrace
+    {
+        std::string calls;
+        KeraFrameHandle handle{7, 1};
+        int submit_result = 1;
+
+        static RecordingTrace& get(KeraRenderer* renderer)
+        {
+            return *reinterpret_cast<RecordingTrace*>(renderer);
+        }
+
+        static KeraRendererApiV1 makeApi()
+        {
+            KeraRendererApiV1 api{};
+            api.destroy = [](KeraRenderer*) {};
+            api.begin_frame = [](KeraRenderer* r)
+            {
+                get(r).calls += 'F';
+                return get(r).handle;
+            };
+            api.begin_render_pass = [](KeraRenderer* r, KeraFrameHandle frame, const KeraRenderPassDesc* desc)
+            {
+                EXPECT_EQ(frame, get(r).handle);
+                EXPECT_EQ(desc->clear_depth, 1.0f);
+                get(r).calls += 'B';
+            };
+            api.begin_render_pass_target =
+                [](KeraRenderer* r, KeraFrameHandle, KeraRenderTargetHandle target, const KeraRenderPassDesc* desc)
+            {
+                EXPECT_EQ(target.index, 8);
+                EXPECT_EQ(desc->clear_depth, 0.5f);
+                get(r).calls += 'T';
+            };
+            api.bind_pipeline = [](KeraRenderer* r, KeraFrameHandle, KeraGraphicsPipelineHandle)
+            { get(r).calls += 'P'; };
+            api.bind_vertex_buffer =
+                [](KeraRenderer* r, KeraFrameHandle, uint32_t slot, KeraBufferHandle buffer, size_t offset)
+            {
+                EXPECT_EQ(slot, 0u);
+                EXPECT_EQ(buffer.index, 2);
+                EXPECT_EQ(offset, 0u);
+                get(r).calls += 'V';
+            };
+            api.bind_index_buffer =
+                [](KeraRenderer* r, KeraFrameHandle, KeraBufferHandle buffer, KeraIndexFormat format, size_t offset)
+            {
+                EXPECT_EQ(buffer.index, 3);
+                EXPECT_EQ(format, KERA_INDEX_FORMAT_UINT16);
+                EXPECT_EQ(offset, 0u);
+                get(r).calls += 'I';
+            };
+            api.bind_descriptor_set = [](KeraRenderer* r, KeraFrameHandle, KeraGraphicsPipelineHandle pipeline,
+                                         uint32_t slot, KeraDescriptorSetHandle set)
+            {
+                EXPECT_EQ(pipeline.index, 5);
+                EXPECT_EQ(slot, 0u);
+                EXPECT_EQ(set.index, 6);
+                get(r).calls += 'S';
+            };
+            api.draw_indexed = [](KeraRenderer* r, KeraFrameHandle, uint32_t count, uint32_t instances)
+            {
+                EXPECT_EQ(count, 3u);
+                EXPECT_EQ(instances, 1u);
+                get(r).calls += 'D';
+            };
+            api.end_render_pass = [](KeraRenderer* r, KeraFrameHandle) { get(r).calls += 'E'; };
+            api.end_frame = [](KeraRenderer* r, KeraFrameHandle frame)
+            {
+                EXPECT_EQ(frame, get(r).handle);
+                get(r).calls += 'X';
+                return get(r).submit_result;
+            };
+            return api;
+        }
+    };
+
+    constexpr kera::VertexBuffer<PublicVertex> kVertices{{2, 1}, 3};
+    constexpr kera::IndexBuffer<uint16_t> kIndices{{3, 1}, 3};
+    static_assert(!std::is_copy_constructible_v<kera::RenderPassRecording>);
+}
+
+TEST(KeraRendererPublicApi, RecordsTypedCommandsAndRejectsInvalidOrder)
+{
+    RecordingTrace trace;
+    const auto api = RecordingTrace::makeApi();
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&trace), &api);
+    auto frame = renderer.beginFrame();
+    ASSERT_TRUE(frame);
+    EXPECT_FALSE(renderer.beginFrame());
+    auto pass = frame.beginRenderPass();
+    EXPECT_FALSE(frame.submit());
+    EXPECT_FALSE(frame.beginRenderPass());
+    EXPECT_FALSE(pass.bindDescriptorSet({6, 1}));
+    EXPECT_FALSE(pass.drawIndexed(3));
+    EXPECT_TRUE(pass.bindPipeline({4, 1}));
+    EXPECT_FALSE(pass.drawIndexed(3));
+    EXPECT_TRUE(pass.bindVertexBuffer(kVertices));
+    EXPECT_TRUE(pass.bindIndexBuffer(kIndices));
+    renderer.bindPipeline(frame, {5, 1});
+    EXPECT_TRUE(pass.bindDescriptorSet({6, 1}));
+    EXPECT_TRUE(pass.drawIndexed(kIndices.count));
+    EXPECT_TRUE(pass.end());
+    EXPECT_FALSE(pass.end());
+    EXPECT_FALSE(pass.drawIndexed(3));
+    EXPECT_TRUE(frame.submit());
+    EXPECT_FALSE(frame.submit());
+    EXPECT_EQ(trace.calls, "FBPVIPSDEX");
+}
+
+TEST(KeraRendererPublicApi, ScopesTargetAndBackbufferPassesAndRejectsStaleViews)
+{
+    RecordingTrace trace;
+    const auto api = RecordingTrace::makeApi();
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&trace), &api);
+    auto frame = renderer.beginFrame();
+    auto copy = frame;
+    EXPECT_FALSE(frame.renderPass(kera::RenderTargetHandle{}, [](auto&) { FAIL(); }));
+    EXPECT_TRUE(frame.renderPass(kera::RenderTargetHandle{8, 1}, {.clear_depth = 0.5f},
+                                 [](auto& pass)
+                                 {
+                                     EXPECT_TRUE(pass.bindPipeline({5, 1}));
+                                     EXPECT_TRUE(pass.draw(kera::IndexedMesh{kVertices, kIndices}));
+                                 }));
+    EXPECT_TRUE(frame.renderPass([](auto& pass) { EXPECT_FALSE(pass.drawIndexed(3)); }));
+    EXPECT_TRUE(frame.submit());
+    auto next = renderer.beginFrame();
+    EXPECT_FALSE(copy.beginRenderPass());
+    EXPECT_FALSE(copy.submit());
+    kera::FrameHandle raw = next;
+    renderer.beginRenderPass(raw, {.clear_depth = 1.0f});
+    renderer.endRenderPass(raw);
+    EXPECT_TRUE(renderer.endFrame(raw));
+    EXPECT_FALSE(next);
+    EXPECT_EQ(trace.calls, "FTPVIDEBEXFBEX");
+}
+
+TEST(KeraRendererPublicApi, FailedAcquisitionAndSubmissionAllowRetry)
+{
+    RecordingTrace trace;
+    const auto api = RecordingTrace::makeApi();
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&trace), &api);
+    trace.handle = {};
+    auto failed = renderer.beginFrame();
+    EXPECT_FALSE(failed);
+    EXPECT_FALSE(failed.renderPass([](auto&) { FAIL(); }));
+    EXPECT_FALSE(failed.submit());
+    trace.handle = {7, 1};
+    trace.submit_result = 0;
+    auto frame = renderer.beginFrame();
+    EXPECT_FALSE(frame.submit());
+    EXPECT_FALSE(frame);
+    trace.submit_result = 1;
+    EXPECT_TRUE(renderer.beginFrame().submit());
+    EXPECT_EQ(trace.calls, "FFXFX");
+}
+
+TEST(KeraRendererPublicApi, AttachmentAndScopedPassBoundariesAreExclusive)
+{
+    RecordingTrace trace;
+    auto api = RecordingTrace::makeApi();
+    api.struct_size = sizeof(api);
+    api.begin_attachment_rendering =
+        [](KeraRenderer* r, KeraFrameHandle, const KeraAttachmentRenderingDesc*, KeraAttachmentError*)
+    {
+        RecordingTrace::get(r).calls += 'A';
+        return 1;
+    };
+    api.end_attachment_rendering = [](KeraRenderer* r, KeraFrameHandle, KeraAttachmentError*)
+    {
+        RecordingTrace::get(r).calls += 'Z';
+        return 1;
+    };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&trace), &api);
+    auto frame = renderer.beginFrame();
+    ASSERT_TRUE(renderer.beginAttachmentRendering(frame, {}));
+    EXPECT_FALSE(frame.beginRenderPass());
+    EXPECT_FALSE(frame.submit());
+    ASSERT_TRUE(renderer.endAttachmentRendering(frame));
+    auto first = frame.beginRenderPass();
+    EXPECT_FALSE(renderer.beginAttachmentRendering(frame, {}));
+    renderer.endRenderPass(frame);
+    auto second = frame.beginRenderPass();
+    EXPECT_FALSE(first.end());
+    EXPECT_TRUE(second.end());
+    EXPECT_TRUE(frame.submit());
+    EXPECT_EQ(trace.calls, "FAZBEBEX");
 }
