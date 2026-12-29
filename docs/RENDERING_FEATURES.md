@@ -39,15 +39,16 @@ pipeline and draw commands with two passes:
 2. **Fullscreen pass:** sample that color texture and draw it to the window.
    Change the fragment shader to apply an effect without redrawing the mesh.
 
-The later sections are independent recipes, not additional steps.
+The remaining sections are independent examples. You can follow them in any order.
 
 ### Create the offscreen target
 
 At startup, use the drawable width and height in pixels for both textures.
-Set `render_target` on both because the first pass writes to them. Only the
-color texture needs `sampled` because the second pass never reads depth.
+Set `render_target` on both textures because the first pass writes to both.
+Only the color texture needs `sampled` because the second pass does not read
+the depth texture.
 
-The setup examples assume a function returning `bool`. Check each handle
+The setup examples assume that your function returns `bool`. Check each handle
 with `isValid()` before use and [release partial allocations](#resize-and-cleanup)
 if setup fails.
 
@@ -177,7 +178,7 @@ auto writer = renderer.updateDescriptors(displaySet);
 writer.sampledImage("sceneTexture", color)
     .sampler("sceneSampler", sampler);
 
-if (!writer.ok())
+if (!writer)
 {
     return false;
 }
@@ -364,8 +365,8 @@ const auto caps = renderer.getAttachmentCapabilities();
 KeraAttachmentError error{};
 ```
 
-Check the returned handles and boolean results. Log `error.message` before
-the next attachment call, which can invalidate it. The
+Check each returned handle or boolean result. If an operation fails, copy or
+log `error.message` before the next attachment call can invalidate it. The
 `validateAttachmentTextureDesc`, `validateAttachmentGraphicsPipelineDesc` and
 `validateAttachmentRenderingDesc` methods let you check descriptors separately.
 
@@ -447,7 +448,7 @@ Build the depth-only pipeline using just the position field.
 
 ```cpp
 constexpr auto positions = kera::vertexLayout<Vertex>().only("position");
-static_assert(positions.ok());
+static_assert(positions);
 
 auto shadowPipeline = renderer.createAttachmentGraphicsPipeline({
     .struct_size = sizeof(KeraAttachmentGraphicsPipelineDesc),
@@ -500,7 +501,7 @@ auto shadowWriter = renderer.updateDescriptors(sceneSet);
 shadowWriter.sampledImage("shadowTexture", shadow)
     .sampler("shadowSampler", sampler);
 
-if (!shadowWriter.ok())
+if (!shadowWriter)
 {
     return false;
 }
@@ -508,8 +509,8 @@ if (!shadowWriter.ok())
 
 ### Record the shadow pass before the scene
 
-The pass helper below returns `false` on failure. If it fails, skip draws that
-depend on the shadow map and handle the frame in the outer loop.
+If the helper below returns `false`, skip any draws that depend on the shadow
+map and handle the failure in the outer frame loop.
 
 ```cpp
 const KeraDepthAttachmentDesc lightDepth{
@@ -690,7 +691,7 @@ auto resolveWriter = renderer.updateDescriptors(displaySet);
 resolveWriter.sampledImage("sceneTexture", resolved)
     .sampler("sceneSampler", sampler);
 
-if (!resolveWriter.ok())
+if (!resolveWriter)
 {
     return false;
 }
@@ -879,9 +880,11 @@ auto resizeScene = [&](uint32_t w, uint32_t h)
         return false;
     }
 
-    return renderer.updateDescriptors(displaySet)
-        .sampledImage("sceneTexture", color)
-        .sampler("sceneSampler", sampler).ok();
+    auto writer = renderer.updateDescriptors(displaySet);
+    writer.sampledImage("sceneTexture", color)
+          .sampler("sceneSampler", sampler);
+
+    return static_cast<bool>(writer);
 };
 ```
 
