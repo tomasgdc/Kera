@@ -28,8 +28,9 @@ namespace kera
         void cleanup() override;
 
     private:
-        enum class SponzaSceneRenderMode
+        enum class SceneMode
         {
+            SHADOW,
             MAIN,
             MSAA_REFERENCE,
             SHADOW_COMPARISON_ACTIVE,
@@ -95,14 +96,52 @@ namespace kera
             std::vector<DescriptorSetHandle> sponza_shadow_double_sided_descriptor_sets;
         };
 
+        // Frame execution, in recording order.
+        bool recordFrame(RenderContext& context);
+        bool prepareFrame(FrameHandle frame);
+        bool renderShadowMaps(FrameHandle frame);
+        bool renderMainScene(FrameHandle frame);
+        bool renderComparisons(FrameHandle frame);
+        bool compositeToBackbuffer(RenderContext& context);
+        bool scheduleCapture(FrameHandle frame);
+
+        // Pass recording and per-draw bindings.
+        bool renderPass(FrameHandle frame, SceneMode mode, AttachmentPassTimingScope scope, TextureHandle depth,
+                        TextureHandle color = {});
+        bool resolveScene(FrameHandle frame, AttachmentPassTimingScope scope, TextureHandle source,
+                          TextureHandle destination);
+        bool showShadowComparison() const;
+        void drawComposite(RenderPassRecording& pass);
+        bool uploadSponzaUniforms(FrameHandle frame);
+
+        struct SponzaBindings
+        {
+            GraphicsPipelineHandle pipeline;
+            const std::vector<DescriptorSetHandle>& sets;
+        };
+        SponzaBindings sponzaBindings(SceneMode mode, bool double_sided) const;
+        bool drawSponzaScene(FrameHandle frame, SceneMode mode);
+        void drawProceduralScene(FrameHandle frame, SceneMode mode);
+
+        // Pipeline, attachment and descriptor lifetime.
+        bool loadProgram(ShaderProgramHandle& program, const char* vertex, const char* fragment, const char* name);
+        bool initializeResources();
         bool createShaderPrograms();
         bool loadSponzaSceneIfAvailable();
         bool createGeometry();
+        bool createFullscreenPipeline(GraphicsPipelineHandle& target, ShaderProgramHandle program, const char* name);
         bool createPipelines();
+        bool createSponzaShadowPipeline(GraphicsPipelineHandle& target, const char* debug_name);
         bool createSponzaPipelines();
         bool createAttachmentPipelines(KeraAttachmentSampleCount sample_count, AttachmentPipelines& pipelines);
         bool createMsaaReferenceAttachmentPipelines(AttachmentPipelines& pipelines);
         bool recreateAttachmentResources(Extent2D extent);
+        bool createPassTexture(TextureHandle& target, Extent2D extent, KeraTextureFormat format, uint32_t usage,
+                               KeraAttachmentSampleCount samples, const char* name);
+        bool createComparisonTextures(Extent2D extent, KeraAttachmentSampleCount sample_count, bool shadow_comparison,
+                                      AttachmentResources& resources);
+        bool createSceneTextures(Extent2D extent, KeraAttachmentSampleCount sample_count, uint32_t shadow_resolution,
+                                 AttachmentResources& resources);
         bool buildAttachmentResources(Extent2D extent, KeraAttachmentSampleCount sample_count,
                                       const AttachmentPlaygroundConfig& config, AttachmentPipelines& pipelines,
                                       AttachmentResources& resources);
@@ -110,6 +149,11 @@ namespace kera
         bool createMsaaReferenceSceneDescriptor(const AttachmentPipelines& pipelines, AttachmentResources& resources);
         bool createShadowComparisonSceneDescriptor(const AttachmentPipelines& pipelines,
                                                    AttachmentResources& resources);
+        bool createSponzaSceneSets(uint32_t slot_count, GraphicsPipelineHandle pipeline,
+                                   std::vector<DescriptorSetHandle>& sets,
+                                   const std::vector<BufferHandle>& uniform_buffers, TextureHandle shadow_texture);
+        bool createSponzaShadowSets(uint32_t slot_count, GraphicsPipelineHandle pipeline,
+                                    std::vector<DescriptorSetHandle>& sets);
         bool createSponzaDescriptors(const AttachmentPipelines& pipelines, AttachmentResources& resources);
         bool createCompositeDescriptor(AttachmentResources& resources);
         bool createShadowPreviewDescriptor(AttachmentResources& resources);
@@ -122,16 +166,19 @@ namespace kera
         KeraAttachmentSampleCount selectAttachmentSampleCount(Extent2D extent, const AttachmentPlaygroundConfig& config,
                                                               AttachmentPipelines& pipelines,
                                                               AttachmentResources& resources);
+        bool destroyDescriptorSets(std::vector<DescriptorSetHandle>& sets);
         bool destroyAttachmentResources(AttachmentResources& resources);
         bool destroyAttachmentPipelines(AttachmentPipelines& pipelines);
-        bool uploadSponzaUniforms(FrameHandle frame);
+        void destroySponzaResources();
+
+        // Playground controls, timing and capture checks.
+        void drawConfigurationControls();
+        void drawConfigurationStatus();
+        void drawGpuTimings();
         bool beginPerformanceTimingScope(FrameHandle frame, AttachmentPassTimingScope scope);
         bool endPerformanceTimingScope(FrameHandle frame, AttachmentPassTimingScope scope);
         void pollPerformanceTiming();
-        void drawSponzaScene(FrameHandle frame, bool shadow_pass,
-                             SponzaSceneRenderMode mode = SponzaSceneRenderMode::MAIN);
         bool verifyCapture();
-        void destroySponzaResources();
 
         Renderer& m_renderer;
         ShaderProgramHandle m_scene_shader_program;
