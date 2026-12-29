@@ -4,7 +4,7 @@
 #pragma once
 
 #include "kera/renderer/descriptors.h"
-#include "kera/renderer/result.h"
+#include "kera/renderer/validation.h"
 
 #include <filesystem>
 
@@ -35,6 +35,6 @@ namespace kera
         uint32_t skybox_miplevels = 0;
     };
 
-    RendererResult<IblEnvironment> loadIblEnvironment(IRenderer& renderer, const IblEnvironmentLoadDesc& desc);
+    Result<IblEnvironment> loadIblEnvironment(IRenderer& renderer, const IblEnvironmentLoadDesc& desc);
     void destroyIblEnvironment(IRenderer& renderer, IblEnvironment& environment);
 }

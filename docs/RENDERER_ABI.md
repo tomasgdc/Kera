@@ -11,9 +11,9 @@ Writing a C++ application? Start with the [renderer guide](RENDERER_API.md).
 Use this page when calling the C function table directly or changing the
 interface between the application and the shared library.
 
-- `kera/kera.h` and `kera/renderer/api.h` are public entry headers.
+- `kera/kera.h` and `kera/renderer/api.h` are public entry points.
 - `kera/renderer/abi.h` contains the concrete C ABI types and `KeraRendererApiV1`.
-- Internal C++ headers may use STL, but they are not installed and are not public API.
+- Internal C++ headers may use the STL. Kera does not install them as part of the public API.
 
 ## ABI version
 
@@ -37,6 +37,18 @@ both the table size and the function pointer.
 | `KeraHandle` and typed handles | References to renderer resources |
 | `KeraStringView` and `KeraByteView` | Borrowed strings and byte ranges |
 | Plain data structures | Resource descriptions, render passes, statistics and validation reports |
+
+## Shader and pipeline errors
+
+The optional `create_graphics_shader_program_checked` and
+`create_graphics_pipeline_checked` callbacks accept a pointer to a
+caller-owned `KeraError`. Check that the callback is available before calling
+it. If the returned handle is invalid, inspect `error.code` and `error.message`.
+The message is a null-terminated copy, so subsequent renderer calls do not
+invalidate it.
+
+Older tables provide only the original creation callbacks. These return an
+invalid handle on failure without identifying the cause.
 
 ## Vertex layout validation
 

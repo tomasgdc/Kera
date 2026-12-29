@@ -57,9 +57,17 @@ namespace kera
 
     bool InstancedTriangleSample::createShaderProgram()
     {
-        m_shader_program = m_renderer.loadShader(instancedTriangleShader::kPath);
-        return m_shader_program.isValid() &&
-               validateSampleUniform<Uniforms>(m_renderer, m_shader_program, instancedTriangleShader::kGlobalParams);
+        const auto shader = m_renderer.loadShader(instancedTriangleShader::kPath);
+
+        if (!shader)
+        {
+            sampleLogError(shader.error().message());
+            return false;
+        }
+
+        m_shader_program = *shader;
+
+        return validateSampleUniform<Uniforms>(m_renderer, m_shader_program, instancedTriangleShader::kGlobalParams);
     }
 
     bool InstancedTriangleSample::createGeometry()
@@ -71,9 +79,11 @@ namespace kera
         };
 
         std::vector<uint16_t> indices = {0, 1, 2};
+
         m_vertex_buffer = m_renderer.createVertexBuffer(vertices).handle;
         if (!m_vertex_buffer.isValid()) return false;
         m_index_buffer = m_renderer.createIndexBuffer(indices);
+
         if (!m_index_buffer.isValid()) return false;
 
         m_instance_count = 50;
@@ -100,17 +110,20 @@ namespace kera
                                                    .instance<TriangleInstance>("instance")
                                                    .layout();
 
-        m_pipeline = m_renderer.createGraphicsPipeline({
+        const auto pipeline = m_renderer.createPipeline({
             .shader_program = m_shader_program,
             .vertex_input = vertex_input,
             .topology = EPrimitiveTopologyKind::TRIANGLE_LIST,
             .cull_mode = ECullModeKind::NONE,
         });
 
-        if (!m_pipeline.isValid())
+        if (!pipeline)
         {
+            sampleLogError(pipeline.error().message());
             return false;
         }
+
+        m_pipeline = *pipeline;
 
         KeraUniformRingBufferInfo ring_info = m_renderer.getUniformRingBufferInfo(m_uniform_buffer.handle);
 

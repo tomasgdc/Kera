@@ -126,30 +126,49 @@ namespace kera
 
     bool DamagedHelmetIBLLightingSample::createShaderPrograms()
     {
-        const auto source = m_renderer.shaderFile(damagedHelmetIblShader::kPath);
-        m_mesh_shader_program = source.graphics(damagedHelmetIblShader::kMeshVertexEntryPoint,
-                                                damagedHelmetIblShader::kMeshFragmentEntryPoint);
+        const auto mesh_shader =
+            m_renderer.loadShader(damagedHelmetIblShader::kPath, damagedHelmetIblShader::kMeshVertexEntryPoint,
+                                  damagedHelmetIblShader::kMeshFragmentEntryPoint);
 
-        if (!m_mesh_shader_program.isValid() ||
-            !validateSampleUniform<HelmetUniforms>(m_renderer, m_mesh_shader_program,
+        if (!mesh_shader)
+        {
+            sampleLogError(mesh_shader.error().message());
+            return false;
+        }
+
+        m_mesh_shader_program = *mesh_shader;
+
+        if (!validateSampleUniform<HelmetUniforms>(m_renderer, m_mesh_shader_program,
                                                    damagedHelmetIblShader::kHelmetParams))
         {
             return false;
         }
 
-        m_display_shader_program = source.graphics(damagedHelmetIblShader::kFullscreenVertexEntryPoint,
-                                                   damagedHelmetIblShader::kFullscreenFragmentEntryPoint);
+        const auto display_shader =
+            m_renderer.loadShader(damagedHelmetIblShader::kPath, damagedHelmetIblShader::kFullscreenVertexEntryPoint,
+                                  damagedHelmetIblShader::kFullscreenFragmentEntryPoint);
 
-        if (!m_display_shader_program.isValid())
+        if (!display_shader)
         {
+            sampleLogError(display_shader.error().message());
             return false;
         }
 
-        m_skybox_shader_program = source.graphics(damagedHelmetIblShader::kSkyboxVertexEntryPoint,
-                                                  damagedHelmetIblShader::kSkyboxFragmentEntryPoint);
+        m_display_shader_program = *display_shader;
 
-        return m_skybox_shader_program.isValid() &&
-               validateSampleUniform<HelmetUniforms>(m_renderer, m_skybox_shader_program,
+        const auto skybox_shader =
+            m_renderer.loadShader(damagedHelmetIblShader::kPath, damagedHelmetIblShader::kSkyboxVertexEntryPoint,
+                                  damagedHelmetIblShader::kSkyboxFragmentEntryPoint);
+
+        if (!skybox_shader)
+        {
+            sampleLogError(skybox_shader.error().message());
+            return false;
+        }
+
+        m_skybox_shader_program = *skybox_shader;
+
+        return validateSampleUniform<HelmetUniforms>(m_renderer, m_skybox_shader_program,
                                                      damagedHelmetIblShader::kHelmetParams);
     }
 
@@ -258,7 +277,7 @@ namespace kera
     {
         const VertexInputLayout mesh_vertex_input = vertexLayout<GltfVertex>();
 
-        m_mesh_pipeline = m_renderer.createGraphicsPipeline({
+        const auto mesh_pipeline = m_renderer.createPipeline({
             .shader_program = m_mesh_shader_program,
             .vertex_input = mesh_vertex_input,
             .render_target = m_scene_render_target,
@@ -271,10 +290,13 @@ namespace kera
             .debug_name = stringView("DamagedHelmet Mesh Pipeline"),
         });
 
-        if (!m_mesh_pipeline.isValid())
+        if (!mesh_pipeline)
         {
+            sampleLogError(mesh_pipeline.error().message());
             return false;
         }
+
+        m_mesh_pipeline = *mesh_pipeline;
 
         KeraUniformRingBufferInfo ring_info = m_renderer.getUniformRingBufferInfo(m_uniform_buffer.handle);
 
@@ -309,19 +331,23 @@ namespace kera
 
         const VertexInputLayout display_vertex_input = vertexLayout<FullscreenTriangleVertex>();
 
-        m_display_pipeline = m_renderer.createGraphicsPipeline({
+        const auto display_pipeline = m_renderer.createPipeline({
             .shader_program = m_display_shader_program,
             .vertex_input = display_vertex_input,
             .cull_mode = ECullModeKind::NONE,
             .debug_name = stringView("DamagedHelmet Display Pipeline"),
         });
 
-        if (!m_display_pipeline.isValid())
+        if (!display_pipeline)
         {
+            sampleLogError(display_pipeline.error().message());
             return false;
         }
 
+        m_display_pipeline = *display_pipeline;
+
         m_display_descriptor_set = m_renderer.createDescriptorSet(m_display_pipeline);
+
         if (!m_display_descriptor_set.isValid() ||
             !checkDescriptorUpdate(m_renderer.updateDescriptors(m_display_descriptor_set)
                                        .sampledImage(damagedHelmetIblShader::kSceneTexture, m_scene_texture)
@@ -330,19 +356,23 @@ namespace kera
             return false;
         }
 
-        m_skybox_pipeline =
-            m_renderer.createGraphicsPipeline({.shader_program = m_skybox_shader_program,
-                                               .vertex_input = display_vertex_input,
-                                               .render_target = m_scene_render_target,
-                                               .cull_mode = ECullModeKind::NONE,
-                                               .depth_test = false,
-                                               .depth_write = false,
-                                               .debug_name = stringView("DamagedHelmet Skybox Pipeline")});
+        const auto skybox_pipeline = m_renderer.createPipeline({
+            .shader_program = m_skybox_shader_program,
+            .vertex_input = display_vertex_input,
+            .render_target = m_scene_render_target,
+            .cull_mode = ECullModeKind::NONE,
+            .depth_test = false,
+            .depth_write = false,
+            .debug_name = stringView("DamagedHelmet Skybox Pipeline"),
+        });
 
-        if (!m_skybox_pipeline.isValid())
+        if (!skybox_pipeline)
         {
+            sampleLogError(skybox_pipeline.error().message());
             return false;
         }
+
+        m_skybox_pipeline = *skybox_pipeline;
 
         m_skybox_descriptor_sets.clear();
         m_skybox_descriptor_sets.reserve(ring_info.slot_count);

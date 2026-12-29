@@ -4,6 +4,7 @@
 #pragma once
 
 #include "kera/renderer/abi.h"
+#include "kera/result.h"
 #include "kera/struct_layout.h"
 
 #include <string.h>
@@ -284,7 +285,7 @@ namespace kera
         Error error = Error::NONE;
 
         /// @return True if construction and field selection succeeded.
-        constexpr bool ok() const noexcept
+        constexpr explicit operator bool() const noexcept
         {
             return error == Error::NONE;
         }
@@ -292,14 +293,14 @@ namespace kera
         /// @brief Select fields by their registered shader names, in the order given.
         /// @return A copy retaining all bindings, strides and original byte offsets.
         /// Names must be unique across the layout, even for qualified parameters.
-        /// Check ok() before use and inspect error if selection failed.
+        /// Check the layout before use and inspect error if selection failed.
         /// @code
         /// auto shadow = kera::vertexLayout<GltfVertex>().only("position", "uv");
         /// @endcode
         template <typename... Names>
         constexpr VertexInputLayout only(const char* first, Names... rest) const noexcept
         {
-            if (!ok())
+            if (!*this)
             {
                 return *this;
             }
@@ -361,7 +362,7 @@ namespace kera
                 {stringView("Duplicate vertex field selection."), {}, UINT32_MAX, UINT32_MAX},
                 {stringView("Ambiguous vertex field selection."), {}, UINT32_MAX, UINT32_MAX},
             };
-            if (ok()) return {};
+            if (*this) return {};
             return {&kIssues[static_cast<size_t>(error) - 1], 1};
         }
 
@@ -370,7 +371,7 @@ namespace kera
         /// Keep the layout alive for as long as the view is used.
         KeraVertexInputLayout view() const noexcept
         {
-            if (!ok())
+            if (!*this)
             {
                 static constexpr KeraVertexInputBindingDesc kInvalid{};
                 return {&kInvalid, 1, nullptr, 0};
@@ -390,16 +391,16 @@ namespace kera
         // Check the entire addition before writing anything. Preserve the first error.
         constexpr bool reserve(size_t binding_total, size_t field_total) noexcept
         {
-            if (ok() && binding_total > kMaxBindings - binding_count)
+            if (*this && binding_total > kMaxBindings - binding_count)
             {
                 error = Error::BINDING_CAPACITY;
             }
 
-            if (ok() && field_total > kMaxFields - field_count)
+            if (*this && field_total > kMaxFields - field_count)
             {
                 error = Error::FIELD_CAPACITY;
             }
-            return ok();
+            return static_cast<bool>(*this);
         }
     };
 
@@ -517,7 +518,7 @@ namespace kera
             return *this;
         }
 
-        /// @return A snapshot of the layout. Check its ok() result for capacity errors.
+        /// @return A snapshot of the layout. Check the returned layout for capacity errors.
         constexpr VertexInputLayout layout() const noexcept
         {
             return m_layout;
@@ -750,10 +751,79 @@ namespace kera
             return {*this, stringView(path)};
         }
 
-        KeraShaderProgramHandle loadShader(const char* path, const char* vertex = nullptr,
-                                           const char* fragment = nullptr, const char* debug_name = nullptr) noexcept
+        Result<KeraShaderProgramHandle> loadShader(const char* path, const char* vertex = nullptr,
+                                                   const char* fragment = nullptr, const char* debug_name = nullptr)
         {
-            return shaderFile(path).graphics(vertex, fragment, debug_name);
+            using Output = Result<KeraShaderProgramHandle>;
+            if (!isValid())
+            {
+                return Output::failure(ErrorCode::INVALID_STATE, "Renderer is not initialized.");
+            }
+
+            if (!path || !*path)
+            {
+                return Output::failure(ErrorCode::INVALID_ARGUMENT, "Shader path is empty.");
+            }
+
+            if (KERA_RENDERER_API_HAS_MEMBER(m_api, create_graphics_shader_program_checked))
+            {
+                GraphicsShaderProgramDesc desc{};
+                desc.path = stringView(path);
+                if (vertex) desc.vertex_entry_point = stringView(vertex);
+                if (fragment) desc.fragment_entry_point = stringView(fragment);
+                desc.debug_name = stringView(debug_name);
+                const auto abi_desc = desc.view();
+                KeraError error{};
+                auto program = m_api->create_graphics_shader_program_checked(m_renderer, &abi_desc, &error);
+                if (!program.isValid()) return Output::failure(fromAbiError(error));
+                return Output::success(program);
+            }
+            auto program = shaderFile(path).graphics(vertex, fragment, debug_name);
+            if (!program.isValid())
+            {
+                char message[512] = "Failed to load or compile shader: ";
+                const size_t offset = strlen(message);
+                const size_t available = sizeof(message) - offset - 1;
+                const size_t length = strlen(path);
+                memcpy(message + offset, path, length < available ? length : available);
+                return Output::failure(ErrorCode::BACKEND_FAILURE, message);
+            }
+            return Output::success(program);
+        }
+
+        Result<KeraGraphicsPipelineHandle> createPipeline(const GraphicsPipelineCreateDesc& desc)
+        {
+            using Output = Result<KeraGraphicsPipelineHandle>;
+            if (!isValid())
+            {
+                return Output::failure(ErrorCode::INVALID_STATE, "Renderer is not initialized.");
+            }
+
+            if (!desc.shader_program.isValid())
+            {
+                return Output::failure(ErrorCode::INVALID_HANDLE, "Pipeline requires a valid shader program.");
+            }
+
+            if (!desc.vertex_input)
+            {
+                const auto message = desc.vertex_input.validationReport().issues[0].message;
+                return Output::failure(Error(ErrorCode::VERTEX_LAYOUT_MISMATCH, message.data, message.size));
+            }
+            if (KERA_RENDERER_API_HAS_MEMBER(m_api, create_graphics_pipeline_checked))
+            {
+                const auto abi_desc = pipelineView(desc);
+                KeraError error{};
+                auto pipeline = m_api->create_graphics_pipeline_checked(m_renderer, &abi_desc, &error);
+                if (!pipeline.isValid()) return Output::failure(fromAbiError(error));
+                return Output::success(pipeline);
+            }
+
+            auto pipeline = createGraphicsPipeline(desc);
+            if (!pipeline.isValid())
+            {
+                return Output::failure(ErrorCode::BACKEND_FAILURE, "Failed to create graphics pipeline.");
+            }
+            return Output::success(pipeline);
         }
 
         KeraShaderProgramHandle createGraphicsShaderProgram(const GraphicsShaderProgramDesc& desc) noexcept
@@ -938,23 +1008,12 @@ namespace kera
             {
                 return {};
             }
-            if (!desc.vertex_input.ok())
+            if (!desc.vertex_input)
             {
                 keraLog(KERA_LOG_LEVEL_ERROR, desc.vertex_input.validationReport().issues[0].message);
                 return {};
             }
-            const KeraGraphicsPipelineCreateDesc abi_desc{
-                desc.shader_program,
-                desc.vertex_input.view(),
-                desc.render_target,
-                static_cast<KeraPrimitiveTopologyKind>(desc.topology),
-                static_cast<KeraCullModeKind>(desc.cull_mode),
-                static_cast<KeraFrontFaceKind>(desc.front_face),
-                static_cast<KeraBlendModeKind>(desc.blend_mode),
-                static_cast<uint8_t>(desc.depth_test ? 1 : 0),
-                static_cast<uint8_t>(desc.depth_write ? 1 : 0),
-                desc.debug_name,
-            };
+            const auto abi_desc = pipelineView(desc);
             return m_api->create_graphics_pipeline(m_renderer, &abi_desc);
         }
 
@@ -1071,12 +1130,17 @@ namespace kera
         KeraRendererValidationReport validateVertexInputLayout(KeraShaderProgramHandle shader_program,
                                                                const VertexInputLayout& vertex_input) const noexcept
         {
-            if (!vertex_input.ok())
+            if (!vertex_input)
             {
                 return vertex_input.validationReport();
             }
-            return isValid() ? m_api->validate_vertex_input_layout(m_renderer, shader_program, vertex_input.view())
-                             : KeraRendererValidationReport{};
+            if (!isValid() || !m_api->validate_vertex_input_layout)
+            {
+                static constexpr KeraRendererValidationIssue kUnavailable{
+                    stringView("Vertex input validation is unavailable."), {}, 0, 0};
+                return {&kUnavailable, 1};
+            }
+            return m_api->validate_vertex_input_layout(m_renderer, shader_program, vertex_input.view());
         }
 
         /// Checks T against the named uniform in the shader program.
@@ -1323,6 +1387,28 @@ namespace kera
             return {handle, static_cast<uint32_t>(count)};
         }
 
+        static Error fromAbiError(const KeraError& error) noexcept
+        {
+            if (error.code == KERA_ERROR_NONE) return {ErrorCode::BACKEND_FAILURE, "Renderer operation failed."};
+            return {static_cast<ErrorCode>(error.code), error.message};
+        }
+
+        static KeraGraphicsPipelineCreateDesc pipelineView(const GraphicsPipelineCreateDesc& desc) noexcept
+        {
+            return {
+                desc.shader_program,
+                desc.vertex_input.view(),
+                desc.render_target,
+                static_cast<KeraPrimitiveTopologyKind>(desc.topology),
+                static_cast<KeraCullModeKind>(desc.cull_mode),
+                static_cast<KeraFrontFaceKind>(desc.front_face),
+                static_cast<KeraBlendModeKind>(desc.blend_mode),
+                static_cast<uint8_t>(desc.depth_test ? 1 : 0),
+                static_cast<uint8_t>(desc.depth_write ? 1 : 0),
+                desc.debug_name,
+            };
+        }
+
         static void setAttachmentUnavailableError(KeraAttachmentError* error) noexcept
         {
             if (error)
@@ -1486,7 +1572,7 @@ namespace kera
             if (KERA_RENDERER_API_HAS_MEMBER(api, validate_descriptor_uniform_layout))
             {
                 m_report = m_renderer->checkLayout<UniformT>(m_set, stringView(name));
-                if (!ok())
+                if (!*this)
                 {
                     return *this;
                 }
@@ -1515,7 +1601,7 @@ namespace kera
         }
 
         /// Returns true if no write or layout check has failed.
-        bool ok() const noexcept
+        explicit operator bool() const noexcept
         {
             return !m_issue.message.data && !m_report.issue_count;
         }
@@ -1530,7 +1616,7 @@ namespace kera
         // Skip later writes so the first failure stays visible.
         bool ready(const char* name) noexcept
         {
-            if (!ok())
+            if (!*this)
             {
                 return false;
             }
@@ -1543,7 +1629,7 @@ namespace kera
             {
                 fail(name, "Provide a non-empty reflected descriptor name.");
             }
-            return ok();
+            return static_cast<bool>(*this);
         }
 
         template <typename Fn, typename... Args>

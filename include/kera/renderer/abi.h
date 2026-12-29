@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "kera/error_codes.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -634,6 +636,13 @@ extern "C"
 
     typedef struct KeraRenderer KeraRenderer;
 
+    // Caller-owned diagnostic, valid independently of subsequent renderer calls.
+    typedef struct KeraError
+    {
+        KeraErrorCode code;
+        char message[512];
+    } KeraError;
+
     typedef struct KeraRendererApiV1
     {
         uint32_t abi_version;
@@ -744,6 +753,12 @@ extern "C"
                                                                            KeraStringView name,
                                                                            KeraUniformLayout layout);
         int (*add_shader_search_directory)(KeraRenderer* renderer, KeraStringView directory);
+        KeraShaderProgramHandle (*create_graphics_shader_program_checked)(KeraRenderer* renderer,
+                                                                          const KeraGraphicsShaderProgramDesc* desc,
+                                                                          KeraError* error);
+        KeraGraphicsPipelineHandle (*create_graphics_pipeline_checked)(KeraRenderer* renderer,
+                                                                       const KeraGraphicsPipelineCreateDesc* desc,
+                                                                       KeraError* error);
     } KeraRendererApiV1;
 
 #define KERA_RENDERER_API_V1_SIZE_THROUGH(member) \

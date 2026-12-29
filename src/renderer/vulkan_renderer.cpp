@@ -513,8 +513,8 @@ namespace kera
             }
         }
 
-        bool initializeVulkanShaderFromDesc(const Device& device, const ShaderModuleDesc& desc, Shader& shader,
-                                            SlangReflectionMetadata* out_reflection)
+        Result<void> initializeVulkanShaderFromDesc(const Device& device, const ShaderModuleDesc& desc, Shader& shader,
+                                                    SlangReflectionMetadata* out_reflection)
         {
             const EShaderType shader_type = toShaderType(desc.stage);
             bool initialized = false;
@@ -535,9 +535,9 @@ namespace kera
                     std::string diagnostics;
                     if (!SlangCompiler::compileToSpirvAndReflect(request, spirv_code, reflection, &diagnostics))
                     {
-                        Logger::getInstance().error("Failed to compile Slang shader: " + desc.path +
-                                                    " entry=" + desc.entry_point + "\n" + diagnostics);
-                        return false;
+                        return rendererFailure<void>(ErrorCode::SHADER_COMPILATION_FAILED,
+                                                     "Failed to compile Slang shader: " + desc.path +
+                                                         " entry=" + desc.entry_point + "\n" + diagnostics);
                     }
 
                     initialized = shader.initialize(device, shader_type, spirv_code);
@@ -553,25 +553,23 @@ namespace kera
                 case EShaderSourceKind::SPIRV_BINARY:
                     if (desc.spirv_code.empty())
                     {
-                        Logger::getInstance().error(
-                            "ShaderModuleDesc.spirvCode must not be empty for SpirvBinary "
-                            "source.");
-                        return false;
+                        return rendererFailure<void>(ErrorCode::INVALID_ARGUMENT,
+                                                     "ShaderModuleDesc.spirvCode must not be empty for SpirvBinary "
+                                                     "source.");
                     }
                     initialized = shader.initialize(device, shader_type, desc.spirv_code);
                     break;
                 default:
-                    Logger::getInstance().error("Unsupported shader source kind.");
-                    return false;
+                    return rendererFailure<void>(ErrorCode::UNSUPPORTED, "Unsupported shader source kind.");
             }
 
             if (!initialized)
             {
-                Logger::getInstance().error("Failed to create Vulkan shader module from requested source.");
-                return false;
+                return rendererFailure<void>(ErrorCode::BACKEND_FAILURE,
+                                             "Failed to create Vulkan shader module from requested source.");
             }
 
-            return true;
+            return Result<void>::success();
         }
 
     }  // namespace
@@ -767,34 +765,31 @@ namespace kera
                            { return frame_sync.m_gpu_timing_query_pool != VK_NULL_HANDLE; });
     }
 
-    RendererResult<void> VulkanRenderer::beginGpuTimingScope(FrameHandle frame, uint32_t scope_id)
+    Result<void> VulkanRenderer::beginGpuTimingScope(FrameHandle frame, uint32_t scope_id)
     {
         return writeGpuTimingTimestamp(frame, scope_id, false);
     }
 
-    RendererResult<void> VulkanRenderer::endGpuTimingScope(FrameHandle frame, uint32_t scope_id)
+    Result<void> VulkanRenderer::endGpuTimingScope(FrameHandle frame, uint32_t scope_id)
     {
         return writeGpuTimingTimestamp(frame, scope_id, true);
     }
 
-    RendererResult<void> VulkanRenderer::writeGpuTimingTimestamp(FrameHandle frame_handle, uint32_t scope_id,
-                                                                 bool end_scope)
+    Result<void> VulkanRenderer::writeGpuTimingTimestamp(FrameHandle frame_handle, uint32_t scope_id, bool end_scope)
     {
         if (!supportsGpuTiming())
         {
-            return RendererResult<void>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                 "Vulkan GPU timing is not supported on this device.");
+            return rendererFailure<void>(ErrorCode::UNSUPPORTED, "Vulkan GPU timing is not supported on this device.");
         }
         VulkanFrameResource* frame = m_frames.get(frame_handle);
         if (!frame || frame->m_sync_index >= m_frame_sync_resources.size())
         {
-            return RendererResult<void>::failure(ERendererErrorCode::INVALID_HANDLE,
-                                                 "Invalid frame handle for GPU timing scope.");
+            return rendererFailure<void>(ErrorCode::INVALID_HANDLE, "Invalid frame handle for GPU timing scope.");
         }
         if (scope_id >= VulkanFrameSyncResource::kMaxGpuTimingScopes)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                 "GPU timing scope ID exceeds maximum supported scopes.");
+            return rendererFailure<void>(ErrorCode::VALIDATION_FAILED,
+                                         "GPU timing scope ID exceeds maximum supported scopes.");
         }
 
         VulkanFrameSyncResource& frame_sync = m_frame_sync_resources[frame->m_sync_index];
@@ -803,8 +798,7 @@ namespace kera
         const uint8_t written_state = end_scope ? 2u : 1u;
         if ((scope_state & written_state) != 0 || (end_scope && (scope_state & required_state) == 0))
         {
-            return RendererResult<void>::failure(ERendererErrorCode::INVALID_STATE,
-                                                 "GPU timing scope begin/end state mismatch.");
+            return rendererFailure<void>(ErrorCode::INVALID_STATE, "GPU timing scope begin/end state mismatch.");
         }
 
         const uint32_t query_index = scope_id * 2 + (end_scope ? 1u : 0u);
@@ -813,19 +807,19 @@ namespace kera
         vkCmdWriteTimestamp2(frame->m_command_buffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                              frame_sync.m_gpu_timing_query_pool, query_index);
         scope_state |= written_state;
-        return RendererResult<void>::success();
+        return Result<void>::success();
     }
 
-    RendererResult<std::vector<GpuTimingFrame>> VulkanRenderer::takeCompletedGpuTimings()
+    Result<std::vector<GpuTimingFrame>> VulkanRenderer::takeCompletedGpuTimings()
     {
         if (!supportsGpuTiming())
         {
-            return RendererResult<std::vector<GpuTimingFrame>>::failure(
-                ERendererErrorCode::UNSUPPORTED, "Vulkan GPU timing is not supported on this device.");
+            return rendererFailure<std::vector<GpuTimingFrame>>(ErrorCode::UNSUPPORTED,
+                                                                "Vulkan GPU timing is not supported on this device.");
         }
         std::vector<GpuTimingFrame> frames = std::move(m_completed_gpu_timing_frames);
         m_completed_gpu_timing_frames.clear();
-        return RendererResult<std::vector<GpuTimingFrame>>::success(std::move(frames));
+        return Result<std::vector<GpuTimingFrame>>::success(std::move(frames));
     }
 
     void VulkanRenderer::collectGpuTimingResults(uint32_t sync_index)
@@ -1149,8 +1143,9 @@ namespace kera
 
         VulkanShaderModuleResource resource{};
         resource.m_stage = desc.stage;
-        if (!initializeVulkanShaderFromDesc(*m_device, desc, resource.m_shader, nullptr))
+        if (auto init = initializeVulkanShaderFromDesc(*m_device, desc, resource.m_shader, nullptr); !init)
         {
+            Logger::getInstance().error(init.error().message());
             return {};
         }
 
@@ -1172,16 +1167,26 @@ namespace kera
 
     ShaderProgramHandle VulkanRenderer::createShaderProgram(const ShaderProgramDesc& desc)
     {
+        auto result = tryCreateShaderProgram(desc);
+        if (!result)
+        {
+            Logger::getInstance().error(result.error().message());
+            return {};
+        }
+        return *result;
+    }
+
+    Result<ShaderProgramHandle> VulkanRenderer::tryCreateShaderProgram(const ShaderProgramDesc& desc)
+    {
         if (!m_device)
         {
-            Logger::getInstance().error("Renderer is not initialized.");
-            return {};
+            return rendererFailure<ShaderProgramHandle>(ErrorCode::INVALID_STATE, "Renderer is not initialized.");
         }
 
         if (desc.stages.empty())
         {
-            Logger::getInstance().error("ShaderProgramDesc.stages must not be empty.");
-            return {};
+            return rendererFailure<ShaderProgramHandle>(ErrorCode::INVALID_ARGUMENT,
+                                                        "ShaderProgramDesc.stages must not be empty.");
         }
 
         VulkanShaderProgramResource resource{};
@@ -1195,8 +1200,8 @@ namespace kera
             {
                 if (has_vertex_stage)
                 {
-                    Logger::getInstance().error("Shader program contains duplicate vertex stages.");
-                    return {};
+                    return rendererFailure<ShaderProgramHandle>(ErrorCode::INVALID_ARGUMENT,
+                                                                "Shader program contains duplicate vertex stages.");
                 }
                 has_vertex_stage = true;
             }
@@ -1204,16 +1209,17 @@ namespace kera
             {
                 if (has_fragment_stage)
                 {
-                    Logger::getInstance().error("Shader program contains duplicate fragment stages.");
-                    return {};
+                    return rendererFailure<ShaderProgramHandle>(ErrorCode::INVALID_ARGUMENT,
+                                                                "Shader program contains duplicate fragment stages.");
                 }
                 has_fragment_stage = true;
             }
 
             Shader shader;
-            if (!initializeVulkanShaderFromDesc(*m_device, stage_desc, shader, &resource.m_reflection))
+            if (auto init = initializeVulkanShaderFromDesc(*m_device, stage_desc, shader, &resource.m_reflection);
+                !init)
             {
-                return {};
+                return Result<ShaderProgramHandle>::failure(init.error());
             }
             setDebugObjectName(m_device->getVulkanDevice(), VK_OBJECT_TYPE_SHADER_MODULE,
                                (uint64_t)shader.getVulkanShaderModule(),
@@ -1221,12 +1227,23 @@ namespace kera
             resource.m_shaders.push_back(std::move(shader));
         }
 
-        return m_shader_programs.emplace(std::move(resource));
+        return Result<ShaderProgramHandle>::success(m_shader_programs.emplace(std::move(resource)));
     }
 
     ShaderProgramHandle VulkanRenderer::createGraphicsShaderProgram(const GraphicsShaderProgramDesc& desc)
     {
-        return createShaderProgram({
+        auto result = tryCreateGraphicsShaderProgram(desc);
+        if (!result)
+        {
+            Logger::getInstance().error(result.error().message());
+            return {};
+        }
+        return *result;
+    }
+
+    Result<ShaderProgramHandle> VulkanRenderer::tryCreateGraphicsShaderProgram(const GraphicsShaderProgramDesc& desc)
+    {
+        return tryCreateShaderProgram({
             .stages =
                 {
                     {
@@ -1771,39 +1788,39 @@ namespace kera
                                            properties.limits.framebufferDepthSampleCounts);
     }
 
-    RendererResult<TextureHandle> VulkanRenderer::createAttachmentTexture(const AttachmentTextureDesc& desc)
+    Result<TextureHandle> VulkanRenderer::createAttachmentTexture(const AttachmentTextureDesc& desc)
     {
         if (desc.width == 0 || desc.height == 0)
         {
-            return RendererResult<TextureHandle>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                          "Attachment texture dimensions must be non-zero.");
+            return rendererFailure<TextureHandle>(ErrorCode::VALIDATION_FAILED,
+                                                  "Attachment texture dimensions must be non-zero.");
         }
         if (toVkSampleCount(desc.sample_count) == 0 || (getAttachmentSupportedSampleCounts() & desc.sample_count) == 0)
         {
-            return RendererResult<TextureHandle>::failure(
-                ERendererErrorCode::UNSUPPORTED, "Attachment texture sample count is not supported by this device.");
+            return rendererFailure<TextureHandle>(ErrorCode::UNSUPPORTED,
+                                                  "Attachment texture sample count is not supported by this device.");
         }
         if (desc.sample_count != 1 && (desc.sampled || desc.transfer_src))
         {
-            return RendererResult<TextureHandle>::failure(
-                ERendererErrorCode::UNSUPPORTED,
+            return rendererFailure<TextureHandle>(
+                ErrorCode::UNSUPPORTED,
                 "Multisample attachment textures must be resolved before sampling or transfer readback.");
         }
         if (desc.color_attachment == desc.depth_stencil_attachment)
         {
-            return RendererResult<TextureHandle>::failure(
-                ERendererErrorCode::VALIDATION_FAILED,
+            return rendererFailure<TextureHandle>(
+                ErrorCode::VALIDATION_FAILED,
                 "Attachment textures must declare exactly one of color or depth-stencil attachment usage.");
         }
         if (desc.color_attachment && desc.format == ETextureFormat::DEPTH32)
         {
-            return RendererResult<TextureHandle>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                          "Color attachments cannot use a depth format.");
+            return rendererFailure<TextureHandle>(ErrorCode::VALIDATION_FAILED,
+                                                  "Color attachments cannot use a depth format.");
         }
         if (desc.depth_stencil_attachment && desc.format != ETextureFormat::DEPTH32)
         {
-            return RendererResult<TextureHandle>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                          "Depth attachments must use KERA_TEXTURE_FORMAT_DEPTH32.");
+            return rendererFailure<TextureHandle>(ErrorCode::VALIDATION_FAILED,
+                                                  "Depth attachments must use KERA_TEXTURE_FORMAT_DEPTH32.");
         }
 
         TextureDesc texture_desc{};
@@ -1823,15 +1840,15 @@ namespace kera
         const TextureHandle texture = createTexture(texture_desc);
         if (!texture.isValid())
         {
-            return RendererResult<TextureHandle>::failure(ERendererErrorCode::BACKEND_FAILURE,
-                                                          "Failed to create the Vulkan attachment texture.");
+            return rendererFailure<TextureHandle>(ErrorCode::BACKEND_FAILURE,
+                                                  "Failed to create the Vulkan attachment texture.");
         }
 
         VulkanTextureResource* resource = m_textures.get(texture);
         if (!resource)
         {
-            return RendererResult<TextureHandle>::failure(ERendererErrorCode::BACKEND_FAILURE,
-                                                          "Created attachment texture was not registered.");
+            return rendererFailure<TextureHandle>(ErrorCode::BACKEND_FAILURE,
+                                                  "Created attachment texture was not registered.");
         }
 
         resource->m_sample_count = desc.sample_count;
@@ -1847,7 +1864,7 @@ namespace kera
             resource->m_render_target_final_layout =
                 desc.sampled ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         }
-        return RendererResult<TextureHandle>::success(texture);
+        return Result<TextureHandle>::success(texture);
     }
 
     bool VulkanRenderer::beginUploadBatch()
@@ -2271,10 +2288,21 @@ namespace kera
     GraphicsPipelineHandle VulkanRenderer::createGraphicsPipeline(const GraphicsPipelineDesc& desc,
                                                                   ShaderProgramHandle program)
     {
+        auto result = tryCreateGraphicsPipeline(desc, program);
+        if (!result)
+        {
+            Logger::getInstance().error(result.error().message());
+            return {};
+        }
+        return *result;
+    }
+
+    Result<GraphicsPipelineHandle> VulkanRenderer::tryCreateGraphicsPipeline(const GraphicsPipelineDesc& desc,
+                                                                             ShaderProgramHandle program)
+    {
         if (!m_device || !m_swapchain)
         {
-            Logger::getInstance().error("Renderer is not initialized.");
-            return {};
+            return rendererFailure<GraphicsPipelineHandle>(ErrorCode::INVALID_STATE, "Renderer is not initialized.");
         }
 
         std::vector<VkFormat> color_formats;
@@ -2282,24 +2310,24 @@ namespace kera
         VkSampleCountFlagBits sample_count = VK_SAMPLE_COUNT_1_BIT;
         if (!resolvePipelineRenderingFormats(desc, color_formats, depth_format, sample_count))
         {
-            Logger::getInstance().error("Invalid rendering signature passed to createGraphicsPipeline.");
-            return {};
+            return rendererFailure<GraphicsPipelineHandle>(
+                ErrorCode::INVALID_ARGUMENT, "Invalid rendering signature passed to createGraphicsPipeline.");
         }
 
         VulkanShaderProgramResource* shader_program = m_shader_programs.get(program);
         if (!shader_program)
         {
-            Logger::getInstance().error("Invalid shader program handle passed to createGraphicsPipeline.");
-            return {};
+            return rendererFailure<GraphicsPipelineHandle>(
+                ErrorCode::INVALID_HANDLE, "Invalid shader program handle passed to createGraphicsPipeline.");
         }
 
         const auto graphics_shaders = getGraphicsShaders(*shader_program);
         if (!graphics_shaders[0] || !graphics_shaders[1])
         {
-            Logger::getInstance().error(
+            return rendererFailure<GraphicsPipelineHandle>(
+                ErrorCode::INVALID_ARGUMENT,
                 "Graphics pipeline creation requires shader program stages for both "
                 "vertex and fragment shaders.");
-            return {};
         }
 
         VulkanGraphicsPipelineResource resource{};
@@ -2307,8 +2335,9 @@ namespace kera
         if (effective_desc.descriptor_sets.empty() &&
             !deriveDescriptorSetLayoutsFromReflection(shader_program->m_reflection, effective_desc.descriptor_sets))
         {
-            Logger::getInstance().error("Failed to derive graphics pipeline descriptor layouts from Slang reflection.");
-            return {};
+            return rendererFailure<GraphicsPipelineHandle>(
+                ErrorCode::REFLECTION_MISSING,
+                "Failed to derive graphics pipeline descriptor layouts from Slang reflection.");
         }
 
         resource.m_desc = effective_desc;
@@ -2318,8 +2347,8 @@ namespace kera
                 depth_format, sample_count,
                 std::span<const Shader* const>(graphics_shaders.data(), graphics_shaders.size()), effective_desc))
         {
-            Logger::getInstance().error("Failed to create Vulkan graphics pipeline.");
-            return {};
+            return rendererFailure<GraphicsPipelineHandle>(ErrorCode::BACKEND_FAILURE,
+                                                           "Failed to create Vulkan graphics pipeline.");
         }
 
         GraphicsPipelineHandle handle = m_graphics_pipelines.emplace(std::move(resource));
@@ -2329,11 +2358,26 @@ namespace kera
                                (uint64_t)named_resource->m_pipeline.getVulkanPipeline(),
                                debugNameOrDefault(effective_desc.debug_name, "Kera Graphics Pipeline"));
         }
-        return handle;
+        return Result<GraphicsPipelineHandle>::success(handle);
     }
 
     GraphicsPipelineHandle VulkanRenderer::createGraphicsPipeline(const GraphicsPipelineCreateDesc& desc)
     {
+        auto result = tryCreateGraphicsPipeline(desc);
+        if (!result)
+        {
+            Logger::getInstance().error(result.error().message());
+            return {};
+        }
+        return *result;
+    }
+
+    Result<GraphicsPipelineHandle> VulkanRenderer::tryCreateGraphicsPipeline(const GraphicsPipelineCreateDesc& desc)
+    {
+        if (!m_shader_programs.get(desc.shader_program))
+        {
+            return rendererFailure<GraphicsPipelineHandle>(ErrorCode::INVALID_HANDLE, "Invalid shader program handle.");
+        }
         GraphicsPipelineDesc pipeline_desc{};
         pipeline_desc.topology = desc.topology;
         pipeline_desc.cull_mode = desc.cull_mode;
@@ -2351,8 +2395,9 @@ namespace kera
             const SlangReflectionMetadata* reflection = getShaderProgramReflection(desc.shader_program);
             if (!reflection)
             {
-                Logger::getInstance().error("Shader program reflection is missing while validating vertex input.");
-                return {};
+                return rendererFailure<GraphicsPipelineHandle>(
+                    ErrorCode::REFLECTION_MISSING,
+                    "Shader program reflection is missing while validating vertex input.");
             }
 
             const VertexInputLayoutBuildResult vertex_input =
@@ -2363,49 +2408,47 @@ namespace kera
                                                              });
             if (!vertex_input)
             {
-                Logger::getInstance().error(vertex_input.errorMessage());
-                return {};
+                return rendererFailure<GraphicsPipelineHandle>(ErrorCode::VERTEX_LAYOUT_MISMATCH,
+                                                               vertex_input.errorMessage());
             }
             pipeline_desc.vertex_layout = vertex_input.layout();
         }
 
-        return createGraphicsPipeline(pipeline_desc, desc.shader_program);
+        return tryCreateGraphicsPipeline(pipeline_desc, desc.shader_program);
     }
 
-    RendererResult<GraphicsPipelineHandle> VulkanRenderer::createAttachmentGraphicsPipeline(
+    Result<GraphicsPipelineHandle> VulkanRenderer::createAttachmentGraphicsPipeline(
         const AttachmentGraphicsPipelineCreateDesc& desc)
     {
         const AttachmentPipelineSignature& signature = desc.attachment_signature;
         if (signature.color_formats.empty() && !signature.has_depth_attachment)
         {
-            return RendererResult<GraphicsPipelineHandle>::failure(
-                ERendererErrorCode::VALIDATION_FAILED,
-                "Attachment pipelines require at least one color or depth attachment.");
+            return rendererFailure<GraphicsPipelineHandle>(
+                ErrorCode::VALIDATION_FAILED, "Attachment pipelines require at least one color or depth attachment.");
         }
         if (signature.color_formats.size() > kMaxAttachmentColorAttachments)
         {
-            return RendererResult<GraphicsPipelineHandle>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                                   "Attachment pipeline has too many color formats.");
+            return rendererFailure<GraphicsPipelineHandle>(ErrorCode::VALIDATION_FAILED,
+                                                           "Attachment pipeline has too many color formats.");
         }
         if (toVkSampleCount(signature.sample_count) == 0 ||
             (getAttachmentSupportedSampleCounts() & signature.sample_count) == 0)
         {
-            return RendererResult<GraphicsPipelineHandle>::failure(
-                ERendererErrorCode::UNSUPPORTED, "Attachment pipeline sample count is not supported by this device.");
+            return rendererFailure<GraphicsPipelineHandle>(
+                ErrorCode::UNSUPPORTED, "Attachment pipeline sample count is not supported by this device.");
         }
         for (const ETextureFormat format : signature.color_formats)
         {
             if (format == ETextureFormat::DEPTH32)
             {
-                return RendererResult<GraphicsPipelineHandle>::failure(
-                    ERendererErrorCode::VALIDATION_FAILED,
-                    "Attachment pipeline color formats cannot be depth formats.");
+                return rendererFailure<GraphicsPipelineHandle>(
+                    ErrorCode::VALIDATION_FAILED, "Attachment pipeline color formats cannot be depth formats.");
             }
         }
         if (signature.has_depth_attachment && signature.depth_format != ETextureFormat::DEPTH32)
         {
-            return RendererResult<GraphicsPipelineHandle>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                                   "Attachment pipeline depth format must be DEPTH32.");
+            return rendererFailure<GraphicsPipelineHandle>(ErrorCode::VALIDATION_FAILED,
+                                                           "Attachment pipeline depth format must be DEPTH32.");
         }
 
         const GraphicsPipelineCreateDesc& graphics = desc.graphics;
@@ -2427,8 +2470,8 @@ namespace kera
             const SlangReflectionMetadata* reflection = getShaderProgramReflection(graphics.shader_program);
             if (!reflection)
             {
-                return RendererResult<GraphicsPipelineHandle>::failure(
-                    ERendererErrorCode::REFLECTION_MISSING,
+                return rendererFailure<GraphicsPipelineHandle>(
+                    ErrorCode::REFLECTION_MISSING,
                     "Shader program reflection is missing while validating attachment pipeline vertex input.");
             }
 
@@ -2440,17 +2483,17 @@ namespace kera
                                                              });
             if (!vertex_input)
             {
-                return RendererResult<GraphicsPipelineHandle>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                                       vertex_input.errorMessage());
+                return rendererFailure<GraphicsPipelineHandle>(ErrorCode::VALIDATION_FAILED,
+                                                               vertex_input.errorMessage());
             }
             pipeline_desc.vertex_layout = vertex_input.layout();
         }
 
         const GraphicsPipelineHandle pipeline = createGraphicsPipeline(pipeline_desc, graphics.shader_program);
-        return pipeline.isValid() ? RendererResult<GraphicsPipelineHandle>::success(pipeline)
-                                  : RendererResult<GraphicsPipelineHandle>::failure(
-                                        ERendererErrorCode::BACKEND_FAILURE,
-                                        "Failed to create the Vulkan attachment graphics pipeline.");
+        return pipeline.isValid()
+                   ? Result<GraphicsPipelineHandle>::success(pipeline)
+                   : rendererFailure<GraphicsPipelineHandle>(
+                         ErrorCode::BACKEND_FAILURE, "Failed to create the Vulkan attachment graphics pipeline.");
     }
 
     std::vector<DescriptorSetLayoutDesc> VulkanRenderer::getGraphicsPipelineDescriptorSets(
@@ -2840,7 +2883,7 @@ namespace kera
         const RendererValidationReport report = validateDescriptorSetDetailed(set_handle);
         logValidationReport(report);
         m_stats.validation_issues_this_frame += static_cast<uint32_t>(report.issues.size());
-        return report.ok();
+        return static_cast<bool>(report);
     }
 
     bool VulkanRenderer::validateGraphicsPipelineDescriptorSets(GraphicsPipelineHandle pipeline_handle) const
@@ -2848,7 +2891,7 @@ namespace kera
         const RendererValidationReport report = validateGraphicsPipelineDescriptorSetsDetailed(pipeline_handle);
         logValidationReport(report);
         m_stats.validation_issues_this_frame += static_cast<uint32_t>(report.issues.size());
-        return report.ok();
+        return static_cast<bool>(report);
     }
 
     RendererValidationReport VulkanRenderer::validateDescriptorSetDetailed(DescriptorSetHandle set_handle) const
@@ -2857,7 +2900,7 @@ namespace kera
         const VulkanDescriptorSetResource* descriptor_set = m_descriptor_sets.get(set_handle);
         if (!descriptor_set)
         {
-            report.addIssue(ERendererErrorCode::INVALID_HANDLE, ERendererValidationCategory::DESCRIPTOR,
+            report.addIssue(ErrorCode::INVALID_HANDLE, ERendererValidationCategory::DESCRIPTOR,
                             "Invalid descriptor set handle passed to validateDescriptorSetDetailed.");
             return report;
         }
@@ -2873,7 +2916,7 @@ namespace kera
         if (!pipeline)
         {
             report.addIssue(
-                ERendererErrorCode::INVALID_HANDLE, ERendererValidationCategory::DESCRIPTOR,
+                ErrorCode::INVALID_HANDLE, ERendererValidationCategory::DESCRIPTOR,
                 "Invalid graphics pipeline handle passed to validateGraphicsPipelineDescriptorSetsDetailed.");
             return report;
         }
@@ -2902,7 +2945,7 @@ namespace kera
             if (!set_allocated)
             {
                 report.addIssue(
-                    ERendererErrorCode::VALIDATION_FAILED, ERendererValidationCategory::DESCRIPTOR,
+                    ErrorCode::VALIDATION_FAILED, ERendererValidationCategory::DESCRIPTOR,
                     "Graphics pipeline is missing allocated descriptor set " + std::to_string(layout.set) + ".",
                     layout.set);
             }
@@ -3278,18 +3321,17 @@ namespace kera
         vkCmdSetScissor(frame->m_command_buffer, 0, 1, &scissor);
     }
 
-    RendererResult<void> VulkanRenderer::validateAttachmentRendering(const AttachmentRenderingDesc& desc) const
+    Result<void> VulkanRenderer::validateAttachmentRendering(const AttachmentRenderingDesc& desc) const
     {
         if (desc.color_attachments.empty() && !desc.has_depth_attachment)
         {
-            return RendererResult<void>::failure(
-                ERendererErrorCode::VALIDATION_FAILED,
-                "Attachment rendering requires at least one color or depth attachment.");
+            return rendererFailure<void>(ErrorCode::VALIDATION_FAILED,
+                                         "Attachment rendering requires at least one color or depth attachment.");
         }
         if (desc.color_attachments.size() > kMaxAttachmentColorAttachments)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                 "Attachment rendering has too many color attachments.");
+            return rendererFailure<void>(ErrorCode::VALIDATION_FAILED,
+                                         "Attachment rendering has too many color attachments.");
         }
 
         const VulkanTextureResource* first_attachment = nullptr;
@@ -3300,26 +3342,24 @@ namespace kera
             const VulkanTextureResource* texture = m_textures.get(color_attachment.texture);
             if (!texture)
             {
-                return RendererResult<void>::failure(ERendererErrorCode::INVALID_HANDLE,
-                                                     "Attachment rendering references an invalid color texture.");
+                return rendererFailure<void>(ErrorCode::INVALID_HANDLE,
+                                             "Attachment rendering references an invalid color texture.");
             }
             if (!texture->m_render_target || texture->m_depth_stencil)
             {
-                return RendererResult<void>::failure(
-                    ERendererErrorCode::VALIDATION_FAILED,
-                    "Attachment rendering color texture lacks color attachment usage.");
+                return rendererFailure<void>(ErrorCode::VALIDATION_FAILED,
+                                             "Attachment rendering color texture lacks color attachment usage.");
             }
             if (color_attachment.load_op == EAttachmentLoadOp::LOAD && !texture->m_attachment_contents_defined)
             {
-                return RendererResult<void>::failure(
-                    ERendererErrorCode::VALIDATION_FAILED,
-                    "Attachment rendering cannot load undefined color attachment contents.");
+                return rendererFailure<void>(ErrorCode::VALIDATION_FAILED,
+                                             "Attachment rendering cannot load undefined color attachment contents.");
             }
             if (std::find(attachment_handles.begin(), attachment_handles.end(), color_attachment.texture) !=
                 attachment_handles.end())
             {
-                return RendererResult<void>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                     "Attachment rendering cannot alias a texture in multiple slots.");
+                return rendererFailure<void>(ErrorCode::VALIDATION_FAILED,
+                                             "Attachment rendering cannot alias a texture in multiple slots.");
             }
             attachment_handles.push_back(color_attachment.texture);
             if (!first_attachment)
@@ -3330,8 +3370,8 @@ namespace kera
                      texture->m_extent.height != first_attachment->m_extent.height ||
                      texture->m_sample_count != first_attachment->m_sample_count)
             {
-                return RendererResult<void>::failure(
-                    ERendererErrorCode::VALIDATION_FAILED,
+                return rendererFailure<void>(
+                    ErrorCode::VALIDATION_FAILED,
                     "Attachment rendering color textures must have matching extents and sample counts.");
             }
         }
@@ -3341,27 +3381,25 @@ namespace kera
             const VulkanTextureResource* depth_texture = m_textures.get(desc.depth_attachment.texture);
             if (!depth_texture)
             {
-                return RendererResult<void>::failure(ERendererErrorCode::INVALID_HANDLE,
-                                                     "Attachment rendering references an invalid depth texture.");
+                return rendererFailure<void>(ErrorCode::INVALID_HANDLE,
+                                             "Attachment rendering references an invalid depth texture.");
             }
             if (!depth_texture->m_render_target || !depth_texture->m_depth_stencil)
             {
-                return RendererResult<void>::failure(
-                    ERendererErrorCode::VALIDATION_FAILED,
-                    "Attachment rendering depth texture lacks depth attachment usage.");
+                return rendererFailure<void>(ErrorCode::VALIDATION_FAILED,
+                                             "Attachment rendering depth texture lacks depth attachment usage.");
             }
             if (desc.depth_attachment.load_op == EAttachmentLoadOp::LOAD &&
                 !depth_texture->m_attachment_contents_defined)
             {
-                return RendererResult<void>::failure(
-                    ERendererErrorCode::VALIDATION_FAILED,
-                    "Attachment rendering cannot load undefined depth attachment contents.");
+                return rendererFailure<void>(ErrorCode::VALIDATION_FAILED,
+                                             "Attachment rendering cannot load undefined depth attachment contents.");
             }
             if (std::find(attachment_handles.begin(), attachment_handles.end(), desc.depth_attachment.texture) !=
                 attachment_handles.end())
             {
-                return RendererResult<void>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                     "Attachment rendering cannot alias color and depth textures.");
+                return rendererFailure<void>(ErrorCode::VALIDATION_FAILED,
+                                             "Attachment rendering cannot alias color and depth textures.");
             }
             if (!first_attachment)
             {
@@ -3371,35 +3409,34 @@ namespace kera
                      depth_texture->m_extent.height != first_attachment->m_extent.height ||
                      depth_texture->m_sample_count != first_attachment->m_sample_count)
             {
-                return RendererResult<void>::failure(
-                    ERendererErrorCode::VALIDATION_FAILED,
+                return rendererFailure<void>(
+                    ErrorCode::VALIDATION_FAILED,
                     "Attachment rendering depth texture must match the other attachment extent and sample count.");
             }
         }
         if (!first_attachment || (getAttachmentSupportedSampleCounts() & first_attachment->m_sample_count) == 0)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                 "Attachment rendering sample count is not supported by this device.");
+            return rendererFailure<void>(ErrorCode::UNSUPPORTED,
+                                         "Attachment rendering sample count is not supported by this device.");
         }
-        return RendererResult<void>::success();
+        return Result<void>::success();
     }
 
-    RendererResult<void> VulkanRenderer::beginAttachmentRendering(FrameHandle frame_handle,
-                                                                  const AttachmentRenderingDesc& desc)
+    Result<void> VulkanRenderer::beginAttachmentRendering(FrameHandle frame_handle, const AttachmentRenderingDesc& desc)
     {
         VulkanFrameResource* frame = m_frames.get(frame_handle);
         if (!frame)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::INVALID_HANDLE,
-                                                 "Invalid frame handle passed to beginAttachmentRendering.");
+            return rendererFailure<void>(ErrorCode::INVALID_HANDLE,
+                                         "Invalid frame handle passed to beginAttachmentRendering.");
         }
         if (frame->m_render_pass_active)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::INVALID_STATE,
-                                                 "Cannot begin attachment rendering while a pass is active.");
+            return rendererFailure<void>(ErrorCode::INVALID_STATE,
+                                         "Cannot begin attachment rendering while a pass is active.");
         }
 
-        const RendererResult<void> validation = validateAttachmentRendering(desc);
+        const Result<void> validation = validateAttachmentRendering(desc);
         if (!validation)
         {
             return validation;
@@ -3494,21 +3531,21 @@ namespace kera
         VkRect2D scissor{};
         scissor.extent = first_attachment->m_extent;
         vkCmdSetScissor(frame->m_command_buffer, 0, 1, &scissor);
-        return RendererResult<void>::success();
+        return Result<void>::success();
     }
 
-    RendererResult<void> VulkanRenderer::endAttachmentRendering(FrameHandle frame_handle)
+    Result<void> VulkanRenderer::endAttachmentRendering(FrameHandle frame_handle)
     {
         VulkanFrameResource* frame = m_frames.get(frame_handle);
         if (!frame)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::INVALID_HANDLE,
-                                                 "Invalid frame handle passed to endAttachmentRendering.");
+            return rendererFailure<void>(ErrorCode::INVALID_HANDLE,
+                                         "Invalid frame handle passed to endAttachmentRendering.");
         }
         if (!frame->m_render_pass_active || !frame->m_attachment_rendering_active)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::INVALID_STATE,
-                                                 "No attachment rendering pass is active for this frame.");
+            return rendererFailure<void>(ErrorCode::INVALID_STATE,
+                                         "No attachment rendering pass is active for this frame.");
         }
 
         vkCmdEndRendering(frame->m_command_buffer);
@@ -3532,58 +3569,57 @@ namespace kera
         frame->m_active_attachment_color_textures.clear();
         frame->m_active_attachment_depth_texture = {};
         frame->m_active_attachment_signature = {};
-        return RendererResult<void>::success();
+        return Result<void>::success();
     }
 
-    RendererResult<void> VulkanRenderer::resolveAttachmentTexture(FrameHandle frame_handle, TextureHandle source_handle,
-                                                                  TextureHandle destination_handle)
+    Result<void> VulkanRenderer::resolveAttachmentTexture(FrameHandle frame_handle, TextureHandle source_handle,
+                                                          TextureHandle destination_handle)
     {
         VulkanFrameResource* frame = m_frames.get(frame_handle);
         if (!frame)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::INVALID_HANDLE,
-                                                 "Invalid frame handle passed to resolveAttachmentTexture.");
+            return rendererFailure<void>(ErrorCode::INVALID_HANDLE,
+                                         "Invalid frame handle passed to resolveAttachmentTexture.");
         }
         if (frame->m_render_pass_active)
         {
-            return RendererResult<void>::failure(
-                ERendererErrorCode::INVALID_STATE,
-                "Attachment resolve must be requested after the active rendering pass ends.");
+            return rendererFailure<void>(ErrorCode::INVALID_STATE,
+                                         "Attachment resolve must be requested after the active rendering pass ends.");
         }
         if (source_handle == destination_handle)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                 "Attachment resolve source and destination must differ.");
+            return rendererFailure<void>(ErrorCode::VALIDATION_FAILED,
+                                         "Attachment resolve source and destination must differ.");
         }
         VulkanTextureResource* source = m_textures.get(source_handle);
         VulkanTextureResource* destination = m_textures.get(destination_handle);
         if (!source || !destination)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::INVALID_HANDLE,
-                                                 "Attachment resolve references an invalid texture.");
+            return rendererFailure<void>(ErrorCode::INVALID_HANDLE,
+                                         "Attachment resolve references an invalid texture.");
         }
         if (!source->m_render_target || source->m_depth_stencil || !destination->m_render_target ||
             destination->m_depth_stencil)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                 "Attachment resolve requires color attachment textures.");
+            return rendererFailure<void>(ErrorCode::VALIDATION_FAILED,
+                                         "Attachment resolve requires color attachment textures.");
         }
         if (source->m_sample_count == 1 || destination->m_sample_count != 1)
         {
-            return RendererResult<void>::failure(
-                ERendererErrorCode::VALIDATION_FAILED,
+            return rendererFailure<void>(
+                ErrorCode::VALIDATION_FAILED,
                 "Attachment resolve requires a multisample source and a single-sample destination.");
         }
         if (source->m_format != destination->m_format || source->m_extent.width != destination->m_extent.width ||
             source->m_extent.height != destination->m_extent.height)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                 "Attachment resolve textures must have matching formats and extents.");
+            return rendererFailure<void>(ErrorCode::VALIDATION_FAILED,
+                                         "Attachment resolve textures must have matching formats and extents.");
         }
         if (!source->m_attachment_contents_defined || !source->m_transfer_src || !destination->m_transfer_dst)
         {
-            return RendererResult<void>::failure(
-                ERendererErrorCode::INVALID_STATE,
+            return rendererFailure<void>(
+                ErrorCode::INVALID_STATE,
                 "Attachment resolve requires stored multisample contents and a resolve-capable destination.");
         }
 
@@ -3612,65 +3648,62 @@ namespace kera
         };
         record_texture_use(source_handle);
         record_texture_use(destination_handle);
-        return RendererResult<void>::success();
+        return Result<void>::success();
     }
 
-    RendererResult<void> VulkanRenderer::requestTestAttachmentCapture(FrameHandle frame_handle,
-                                                                      TextureHandle texture_handle,
-                                                                      const std::string& name)
+    Result<void> VulkanRenderer::requestTestAttachmentCapture(FrameHandle frame_handle, TextureHandle texture_handle,
+                                                              const std::string& name)
     {
         if (name.empty())
         {
-            return RendererResult<void>::failure(ERendererErrorCode::VALIDATION_FAILED,
-                                                 "Attachment capture names must not be empty.");
+            return rendererFailure<void>(ErrorCode::VALIDATION_FAILED, "Attachment capture names must not be empty.");
         }
         VulkanFrameResource* frame = m_frames.get(frame_handle);
         if (!frame)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::INVALID_HANDLE,
-                                                 "Invalid frame handle passed to requestTestAttachmentCapture.");
+            return rendererFailure<void>(ErrorCode::INVALID_HANDLE,
+                                         "Invalid frame handle passed to requestTestAttachmentCapture.");
         }
         if (frame->m_render_pass_active)
         {
-            return RendererResult<void>::failure(
-                ERendererErrorCode::INVALID_STATE,
-                "Attachment capture must be requested after the active rendering pass ends.");
+            return rendererFailure<void>(ErrorCode::INVALID_STATE,
+                                         "Attachment capture must be requested after the active rendering pass ends.");
         }
         VulkanTextureResource* texture = m_textures.get(texture_handle);
         if (!texture)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::INVALID_HANDLE,
-                                                 "Attachment capture references an invalid texture.");
+            return rendererFailure<void>(ErrorCode::INVALID_HANDLE,
+                                         "Attachment capture references an invalid texture.");
         }
         if (texture->m_texture_format != ETextureFormat::RGBA8 || texture->m_sample_count != 1 ||
             !texture->m_transfer_src || texture->m_extent.width == 0 || texture->m_extent.height == 0)
         {
-            return RendererResult<void>::failure(ERendererErrorCode::UNSUPPORTED,
-                                                 "Test attachment capture requires non-empty, single-sample, "
-                                                 "transfer-source KERA_TEXTURE_FORMAT_RGBA8 textures.");
+            return rendererFailure<void>(ErrorCode::UNSUPPORTED,
+                                         "Test attachment capture requires non-empty, single-sample, "
+                                         "transfer-source KERA_TEXTURE_FORMAT_RGBA8 textures.");
         }
         if (std::find_if(m_test_attachment_captures.begin(), m_test_attachment_captures.end(),
                          [&name](const VulkanTestAttachmentCapture& capture)
                          { return capture.m_name == name; }) != m_test_attachment_captures.end())
         {
-            return RendererResult<void>::failure(ERendererErrorCode::INVALID_STATE,
-                                                 "A test attachment capture with this name is already pending.");
+            return rendererFailure<void>(ErrorCode::INVALID_STATE,
+                                         "A test attachment capture with this name is already pending.");
         }
 
         const uint64_t byte_count =
             static_cast<uint64_t>(texture->m_extent.width) * static_cast<uint64_t>(texture->m_extent.height) * 4u;
         if (byte_count > static_cast<uint64_t>(std::numeric_limits<std::size_t>::max()))
         {
-            return RendererResult<void>::failure(ERendererErrorCode::OUT_OF_MEMORY,
-                                                 "Test attachment capture size exceeds host address space.");
+            return rendererFailure<void>(ErrorCode::OUT_OF_MEMORY,
+                                         "Test attachment capture size exceeds host address space.");
         }
 
         Buffer readback_buffer;
         if (!readback_buffer.initialize(*m_device, byte_count, EBufferUsage::TRANSFER_DST,
                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
         {
-            return RendererResult<void>::failure(ERendererErrorCode::OUT_OF_MEMORY,
-                                                 "Failed to allocate test attachment readback buffer.");
+            return rendererFailure<void>(ErrorCode::OUT_OF_MEMORY,
+                                         "Failed to allocate test attachment readback buffer.");
         }
 
         transitionTextureLayout(frame->m_command_buffer, *texture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -3692,31 +3725,31 @@ namespace kera
         }
         m_test_attachment_captures.push_back({name, texture_handle, std::move(readback_buffer), texture->m_extent,
                                               texture->m_texture_format, 0, frame->m_sync_index});
-        return RendererResult<void>::success();
+        return Result<void>::success();
     }
 
-    RendererResult<TestAttachmentCapture> VulkanRenderer::takeTestAttachmentCapture(const std::string& name,
-                                                                                    bool wait_for_completion)
+    Result<TestAttachmentCapture> VulkanRenderer::takeTestAttachmentCapture(const std::string& name,
+                                                                            bool wait_for_completion)
     {
         const auto capture =
             std::find_if(m_test_attachment_captures.begin(), m_test_attachment_captures.end(),
                          [&name](const VulkanTestAttachmentCapture& value) { return value.m_name == name; });
         if (capture == m_test_attachment_captures.end())
         {
-            return RendererResult<TestAttachmentCapture>::failure(ERendererErrorCode::INVALID_HANDLE,
-                                                                  "No test attachment capture has this name.");
+            return rendererFailure<TestAttachmentCapture>(ErrorCode::INVALID_HANDLE,
+                                                          "No test attachment capture has this name.");
         }
         if (capture->m_timeline_value == 0)
         {
-            return RendererResult<TestAttachmentCapture>::failure(
-                ERendererErrorCode::INVALID_STATE, "Test attachment capture has not been submitted for execution.");
+            return rendererFailure<TestAttachmentCapture>(
+                ErrorCode::INVALID_STATE, "Test attachment capture has not been submitted for execution.");
         }
         if (wait_for_completion)
         {
             if (!waitForTimelineValue(capture->m_timeline_value))
             {
-                return RendererResult<TestAttachmentCapture>::failure(ERendererErrorCode::BACKEND_FAILURE,
-                                                                      "Failed waiting for test attachment capture.");
+                return rendererFailure<TestAttachmentCapture>(ErrorCode::BACKEND_FAILURE,
+                                                              "Failed waiting for test attachment capture.");
             }
         }
         else
@@ -3727,16 +3760,16 @@ namespace kera
                                            &completed_timeline_value) != VK_SUCCESS ||
                 completed_timeline_value < capture->m_timeline_value)
             {
-                return RendererResult<TestAttachmentCapture>::failure(ERendererErrorCode::INVALID_STATE,
-                                                                      "Test attachment capture is still in flight.");
+                return rendererFailure<TestAttachmentCapture>(ErrorCode::INVALID_STATE,
+                                                              "Test attachment capture is still in flight.");
             }
         }
 
         void* mapped_data = nullptr;
         if (!capture->m_readback_buffer.map(&mapped_data) || !mapped_data)
         {
-            return RendererResult<TestAttachmentCapture>::failure(ERendererErrorCode::BACKEND_FAILURE,
-                                                                  "Failed to map test attachment capture memory.");
+            return rendererFailure<TestAttachmentCapture>(ErrorCode::BACKEND_FAILURE,
+                                                          "Failed to map test attachment capture memory.");
         }
 
         TestAttachmentCapture result{};
@@ -3746,7 +3779,7 @@ namespace kera
         std::memcpy(result.bytes.data(), mapped_data, result.bytes.size());
         capture->m_readback_buffer.unmap();
         m_test_attachment_captures.erase(capture);
-        return RendererResult<TestAttachmentCapture>::success(std::move(result));
+        return Result<TestAttachmentCapture>::success(std::move(result));
     }
 
     void VulkanRenderer::endRenderPass(FrameHandle frame_handle)
@@ -5102,14 +5135,14 @@ namespace kera
                                      [&binding](const auto& item) { return item.m_binding == binding.binding; });
                     if (reference == descriptor_set.m_buffers.end())
                     {
-                        report.addIssue(ERendererErrorCode::VALIDATION_FAILED, ERendererValidationCategory::DESCRIPTOR,
+                        report.addIssue(ErrorCode::VALIDATION_FAILED, ERendererValidationCategory::DESCRIPTOR,
                                         "Descriptor set " + std::to_string(descriptor_set.m_set) +
                                             " is missing uniform buffer binding '" + binding.name + "'.",
                                         descriptor_set.m_set, binding.binding, binding.name);
                     }
                     else if (!m_buffers.get(reference->m_handle))
                     {
-                        report.addIssue(ERendererErrorCode::INVALID_HANDLE, ERendererValidationCategory::DESCRIPTOR,
+                        report.addIssue(ErrorCode::INVALID_HANDLE, ERendererValidationCategory::DESCRIPTOR,
                                         "Descriptor set " + std::to_string(descriptor_set.m_set) +
                                             " references an invalid uniform buffer for binding '" + binding.name + "'.",
                                         descriptor_set.m_set, binding.binding, binding.name);
@@ -5123,14 +5156,14 @@ namespace kera
                                      [&binding](const auto& item) { return item.m_binding == binding.binding; });
                     if (reference == descriptor_set.m_textures.end())
                     {
-                        report.addIssue(ERendererErrorCode::VALIDATION_FAILED, ERendererValidationCategory::DESCRIPTOR,
+                        report.addIssue(ErrorCode::VALIDATION_FAILED, ERendererValidationCategory::DESCRIPTOR,
                                         "Descriptor set " + std::to_string(descriptor_set.m_set) +
                                             " is missing sampled image binding '" + binding.name + "'.",
                                         descriptor_set.m_set, binding.binding, binding.name);
                     }
                     else if (!m_textures.get(reference->m_handle))
                     {
-                        report.addIssue(ERendererErrorCode::INVALID_HANDLE, ERendererValidationCategory::DESCRIPTOR,
+                        report.addIssue(ErrorCode::INVALID_HANDLE, ERendererValidationCategory::DESCRIPTOR,
                                         "Descriptor set " + std::to_string(descriptor_set.m_set) +
                                             " references an invalid texture for binding '" + binding.name + "'.",
                                         descriptor_set.m_set, binding.binding, binding.name);
@@ -5144,14 +5177,14 @@ namespace kera
                                      [&binding](const auto& item) { return item.m_binding == binding.binding; });
                     if (reference == descriptor_set.m_samplers.end())
                     {
-                        report.addIssue(ERendererErrorCode::VALIDATION_FAILED, ERendererValidationCategory::DESCRIPTOR,
+                        report.addIssue(ErrorCode::VALIDATION_FAILED, ERendererValidationCategory::DESCRIPTOR,
                                         "Descriptor set " + std::to_string(descriptor_set.m_set) +
                                             " is missing sampler binding '" + binding.name + "'.",
                                         descriptor_set.m_set, binding.binding, binding.name);
                     }
                     else if (!m_samplers.get(reference->m_handle))
                     {
-                        report.addIssue(ERendererErrorCode::INVALID_HANDLE, ERendererValidationCategory::DESCRIPTOR,
+                        report.addIssue(ErrorCode::INVALID_HANDLE, ERendererValidationCategory::DESCRIPTOR,
                                         "Descriptor set " + std::to_string(descriptor_set.m_set) +
                                             " references an invalid sampler for binding '" + binding.name + "'.",
                                         descriptor_set.m_set, binding.binding, binding.name);

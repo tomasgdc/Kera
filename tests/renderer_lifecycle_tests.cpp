@@ -6,7 +6,7 @@
 #include "kera/renderer/descriptor_contracts.h"
 #include "kera/renderer/descriptors.h"
 #include "kera/renderer/resource_registry.h"
-#include "kera/renderer/result.h"
+#include "kera/renderer/validation.h"
 #include "kera/utilities/logger.h"
 
 #include <gtest/gtest.h>
@@ -112,18 +112,17 @@ TEST(KeraRendererLifecycle, ResourceDescriptorsHaveStableDefaults)
 
 TEST(KeraRendererLifecycle, RendererResultAndValidationReportPreserveErrors)
 {
-    const auto result =
-        kera::RendererResult<void>::failure(kera::ERendererErrorCode::INVALID_STATE, "renderer state rejected");
-    EXPECT_FALSE(result.ok());
-    EXPECT_EQ(result.errorCode(), kera::ERendererErrorCode::INVALID_STATE);
-    EXPECT_FALSE(result.errorMessage().empty());
+    const auto result = kera::rendererFailure<void>(kera::ErrorCode::INVALID_STATE, "renderer state rejected");
+    EXPECT_FALSE(result);
+    EXPECT_EQ(result.error().code(), kera::ErrorCode::INVALID_STATE);
+    EXPECT_FALSE(std::string(result.error().message()).empty());
 
     kera::RendererValidationReport report;
-    report.addIssue(kera::ERendererErrorCode::INVALID_HANDLE, kera::ERendererValidationCategory::DESCRIPTOR,
-                    "invalid texture", 1, 2, "albedo");
-    EXPECT_FALSE(report.ok());
+    report.addIssue(kera::ErrorCode::INVALID_HANDLE, kera::ERendererValidationCategory::DESCRIPTOR, "invalid texture",
+                    1, 2, "albedo");
+    EXPECT_FALSE(report);
     ASSERT_FALSE(report.issues.empty());
-    EXPECT_EQ(report.issues.front().code, kera::ERendererErrorCode::INVALID_HANDLE);
+    EXPECT_EQ(report.issues.front().code, kera::ErrorCode::INVALID_HANDLE);
     EXPECT_EQ(report.issues.front().category, kera::ERendererValidationCategory::DESCRIPTOR);
     EXPECT_EQ(kera::rendererValidationCategoryName(report.issues.front().category), std::string("Descriptor"));
     EXPECT_EQ(kera::textureFormatBytesPerPixel(kera::ETextureFormat::RGBA8), 4u);

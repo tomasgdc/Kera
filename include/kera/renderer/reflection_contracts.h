@@ -5,8 +5,8 @@
 
 #include "kera/renderer/abi.h"
 #include "kera/renderer/descriptors.h"
-#include "kera/renderer/result.h"
 #include "kera/renderer/slang_reflection.h"
+#include "kera/renderer/validation.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -56,11 +56,7 @@ namespace kera
         static VertexInputLayoutBuildResult success(VertexLayoutDesc layout);
         static VertexInputLayoutBuildResult failure(RendererValidationReport report);
 
-        bool ok() const noexcept;
-        explicit operator bool() const noexcept
-        {
-            return ok();
-        }
+        explicit operator bool() const noexcept;
         const VertexLayoutDesc& layout() const noexcept;
         const RendererValidationReport& report() const noexcept;
         std::span<const RendererValidationIssue> issues() const noexcept;

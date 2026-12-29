@@ -4,7 +4,7 @@
 #pragma once
 
 #include "kera/renderer/descriptors.h"
-#include "kera/renderer/result.h"
+#include "kera/renderer/validation.h"
 
 #include <glm/glm.hpp>
 
@@ -79,9 +79,9 @@ namespace kera
         std::vector<GltfLoadedModel> draw_items;
     };
 
-    RendererResult<GltfLoadedModel> loadGltfModel(IRenderer& renderer, const GltfLoadDesc& desc);
+    Result<GltfLoadedModel> loadGltfModel(IRenderer& renderer, const GltfLoadDesc& desc);
     void destroyGltfModel(IRenderer& renderer, GltfLoadedModel& model);
-    RendererResult<GltfLoadedScene> loadGltfScene(IRenderer& renderer, const GltfLoadDesc& desc);
+    Result<GltfLoadedScene> loadGltfScene(IRenderer& renderer, const GltfLoadDesc& desc);
     void destroyGltfScene(IRenderer& renderer, GltfLoadedScene& scene);
 
 }  // namespace kera

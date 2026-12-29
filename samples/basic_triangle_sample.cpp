@@ -51,8 +51,17 @@ namespace kera
 
     bool BasicTriangleSample::createShaderProgram()
     {
-        m_shader_program = m_renderer.loadShader(basicTriangleShader::kPath);
-        return static_cast<bool>(m_shader_program.isValid());
+        const auto shader = m_renderer.loadShader(basicTriangleShader::kPath);
+
+        if (!shader)
+        {
+            sampleLogError(shader.error().message());
+            return false;
+        }
+
+        m_shader_program = *shader;
+
+        return true;
     }
 
     bool BasicTriangleSample::createGeometry()
@@ -64,20 +73,36 @@ namespace kera
         };
 
         std::vector<uint16_t> indices = {0, 1, 2};
+
         m_vertex_buffer = m_renderer.createVertexBuffer(vertices);
-        if (!m_vertex_buffer.isValid()) return false;
+
+        if (!m_vertex_buffer.isValid())
+        {
+            return false;
+        }
+
         m_index_buffer = m_renderer.createIndexBuffer(indices);
+
         return m_index_buffer.isValid();
     }
 
     bool BasicTriangleSample::createPipeline()
     {
-        m_pipeline = m_renderer.createGraphicsPipeline({
+        const auto pipeline = m_renderer.createPipeline({
             .shader_program = m_shader_program,
             .vertex_input = vertexLayout<TriangleVertex>(),
             .topology = EPrimitiveTopologyKind::TRIANGLE_LIST,
         });
-        return static_cast<bool>(m_pipeline.isValid());
+
+        if (!pipeline)
+        {
+            sampleLogError(pipeline.error().message());
+            return false;
+        }
+
+        m_pipeline = *pipeline;
+
+        return true;
     }
 
     void BasicTriangleSample::update(float delta_time)

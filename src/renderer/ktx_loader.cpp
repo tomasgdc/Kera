@@ -227,8 +227,8 @@ namespace kera
         return true;
     }
 
-    RendererResult<TextureHandle> createAndUploadCube(IRenderer& renderer, const LoadedKtxCube& ktx,
-                                                      const std::string& debug_name)
+    Result<TextureHandle> createAndUploadCube(IRenderer& renderer, const LoadedKtxCube& ktx,
+                                              const std::string& debug_name)
     {
         TextureDesc desc{};
         desc.width = ktx.width;
@@ -242,7 +242,7 @@ namespace kera
         TextureHandle texture = renderer.createTexture(desc);
         if (!texture.isValid())
         {
-            return RendererResult<TextureHandle>::failure("Failed to create texture for KTX cube: " + debug_name);
+            return rendererFailure<TextureHandle>("Failed to create texture for KTX cube: " + debug_name);
         }
 
         TexturePrepareUpload upload{};
@@ -254,12 +254,12 @@ namespace kera
         if (!renderer.uploadTextureSubresource(texture, upload))
         {
             renderer.destroyTexture(texture);
-            return RendererResult<TextureHandle>::failure("Failed to upload KTX cubemap: " + debug_name);
+            return rendererFailure<TextureHandle>("Failed to upload KTX cubemap: " + debug_name);
         }
-        return RendererResult<TextureHandle>::success(texture);
+        return Result<TextureHandle>::success(texture);
     }
 
-    RendererResult<IblEnvironment> loadIblEnvironment(IRenderer& renderer, const IblEnvironmentLoadDesc& desc)
+    Result<IblEnvironment> loadIblEnvironment(IRenderer& renderer, const IblEnvironmentLoadDesc& desc)
     {
         LoadedKtxCube ibl_cube;
         LoadedKtxCube skybox_cube;
@@ -267,12 +267,12 @@ namespace kera
 
         if (!loadKtxCube(desc.ibl_ktx_path, ibl_cube, error))
         {
-            return RendererResult<IblEnvironment>::failure(error);
+            return rendererFailure<IblEnvironment>(error);
         }
 
         if (!loadKtxCube(desc.skybox_ktx_path, skybox_cube, error))
         {
-            return RendererResult<IblEnvironment>::failure(error);
+            return rendererFailure<IblEnvironment>(error);
         }
 
         IblEnvironment environment{};
@@ -281,22 +281,22 @@ namespace kera
 
         if (!loadSphericalHarmonics(desc.spherical_harmonics_path, environment.spherical_harmonics, error))
         {
-            return RendererResult<IblEnvironment>::failure(error);
+            return rendererFailure<IblEnvironment>(error);
         }
 
         auto ibl_texture = createAndUploadCube(renderer, ibl_cube, desc.debug_name + " IBL");
-        if (!ibl_texture.ok())
+        if (!ibl_texture)
         {
-            return RendererResult<IblEnvironment>::failure(ibl_texture.errorMessage());
+            return Result<IblEnvironment>::failure(ibl_texture.error());
         }
 
         environment.ibl_texture = ibl_texture.value();
 
         auto skybox_texture = createAndUploadCube(renderer, skybox_cube, desc.debug_name + " Skybox");
-        if (!skybox_texture.ok())
+        if (!skybox_texture)
         {
             renderer.destroyTexture(environment.ibl_texture);
-            return RendererResult<IblEnvironment>::failure(skybox_texture.errorMessage());
+            return Result<IblEnvironment>::failure(skybox_texture.error());
         }
 
         environment.skybox_texture = skybox_texture.value();
@@ -309,11 +309,11 @@ namespace kera
         if (!sampler.isValid())
         {
             destroyIblEnvironment(renderer, environment);
-            return RendererResult<IblEnvironment>::failure("Failed to create sampler for IBL environment.");
+            return rendererFailure<IblEnvironment>("Failed to create sampler for IBL environment.");
         }
 
         environment.sampler = sampler;
-        return RendererResult<IblEnvironment>::success(environment);
+        return Result<IblEnvironment>::success(environment);
     }
 
     void destroyIblEnvironment(IRenderer& renderer, IblEnvironment& environment)

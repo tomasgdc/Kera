@@ -625,17 +625,17 @@ TEST(KeraGltfLoader, ReportsValidationFailuresForMissingPaths)
 {
     NullRenderer renderer;
 
-    const kera::RendererResult<kera::GltfLoadedModel> empty_path =
+    const kera::Result<kera::GltfLoadedModel> empty_path =
         kera::loadGltfModel(renderer, {.path = "", .debug_name = "Empty"});
-    EXPECT_FALSE(empty_path.ok());
-    EXPECT_EQ(empty_path.errorCode(), kera::ERendererErrorCode::VALIDATION_FAILED);
-    EXPECT_FALSE(empty_path.errorMessage().empty());
+    EXPECT_FALSE(empty_path);
+    EXPECT_EQ(empty_path.error().code(), kera::ErrorCode::VALIDATION_FAILED);
+    EXPECT_FALSE(std::string(empty_path.error().message()).empty());
 
-    const kera::RendererResult<kera::GltfLoadedModel> missing_file =
+    const kera::Result<kera::GltfLoadedModel> missing_file =
         kera::loadGltfModel(renderer, {.path = "missing_file_that_should_not_exist.gltf", .debug_name = "Missing"});
-    EXPECT_FALSE(missing_file.ok());
-    EXPECT_EQ(missing_file.errorCode(), kera::ERendererErrorCode::VALIDATION_FAILED);
-    EXPECT_FALSE(missing_file.errorMessage().empty());
+    EXPECT_FALSE(missing_file);
+    EXPECT_EQ(missing_file.error().code(), kera::ErrorCode::VALIDATION_FAILED);
+    EXPECT_FALSE(std::string(missing_file.error().message()).empty());
 }
 
 TEST(KeraGltfLoader, LoadsDamagedHelmetResourcesAndGeneratedTangents)
@@ -644,10 +644,10 @@ TEST(KeraGltfLoader, LoadsDamagedHelmetResourcesAndGeneratedTangents)
     const std::string damaged_helmet_path =
         std::string(KERA_SOURCE_DIR) + "/samples/assets/gltf/DamagedHelmet/DamagedHelmet.gltf";
 
-    kera::RendererResult<kera::GltfLoadedModel> damaged_helmet =
+    kera::Result<kera::GltfLoadedModel> damaged_helmet =
         kera::loadGltfModel(resource_renderer, {.path = damaged_helmet_path, .debug_name = "DamagedHelmet"});
 
-    ASSERT_TRUE(damaged_helmet.ok());
+    ASSERT_TRUE(damaged_helmet);
     EXPECT_EQ(resource_renderer.upload_batch_begin_count, 1);
     EXPECT_EQ(resource_renderer.upload_batch_end_count, 1);
     EXPECT_EQ(resource_renderer.upload_batch_cancel_count, 0);
@@ -704,10 +704,10 @@ TEST(KeraGltfLoader, LoadsAllDrawItemsFromDefaultScene)
     const std::string damaged_helmet_path =
         std::string(KERA_SOURCE_DIR) + "/samples/assets/gltf/DamagedHelmet/DamagedHelmet.gltf";
 
-    kera::RendererResult<kera::GltfLoadedScene> scene =
+    kera::Result<kera::GltfLoadedScene> scene =
         kera::loadGltfScene(resource_renderer, {.path = damaged_helmet_path, .debug_name = "DamagedHelmet Scene"});
 
-    ASSERT_TRUE(scene.ok());
+    ASSERT_TRUE(scene);
     ASSERT_EQ(scene.value().draw_items.size(), 1u);
     EXPECT_EQ(scene.value().draw_items[0].index_count, 46356u);
     EXPECT_EQ(scene.value().draw_items[0].material_factors.alpha_mode, kera::EGltfAlphaMode::ALPHA_OPAQUE);
@@ -721,10 +721,10 @@ TEST(KeraGltfLoader, CachesSceneMaterialsUsesFallbackMapsAndDestroysSharedResour
     ASSERT_TRUE(writeMultiPrimitiveSceneFixture(fixture_path));
 
     NullRenderer renderer(true);
-    kera::RendererResult<kera::GltfLoadedScene> scene =
+    kera::Result<kera::GltfLoadedScene> scene =
         kera::loadGltfScene(renderer, {.path = fixture_path + ".gltf", .debug_name = "Multi Primitive Scene"});
 
-    ASSERT_TRUE(scene.ok());
+    ASSERT_TRUE(scene);
     ASSERT_EQ(scene.value().draw_items.size(), 2u);
     EXPECT_EQ(renderer.upload_batch_begin_count, 1);
     EXPECT_EQ(renderer.upload_batch_end_count, 1);
@@ -764,12 +764,12 @@ TEST(KeraGltfLoader, RejectsStaticMaterialUsingTexCoordOne)
     ASSERT_TRUE(writeStaticMaterialContractFixture(fixture_path, EStaticMaterialContractFixture::TEXCOORD_ONE));
 
     NullRenderer renderer(true);
-    const kera::RendererResult<kera::GltfLoadedScene> scene =
+    const kera::Result<kera::GltfLoadedScene> scene =
         kera::loadGltfScene(renderer, {.path = fixture_path + ".gltf", .debug_name = "TexCoord One"});
 
-    EXPECT_FALSE(scene.ok());
-    EXPECT_EQ(scene.errorCode(), kera::ERendererErrorCode::UNSUPPORTED);
-    EXPECT_NE(scene.errorMessage().find("TEXCOORD_1"), std::string::npos);
+    EXPECT_FALSE(scene);
+    EXPECT_EQ(scene.error().code(), kera::ErrorCode::UNSUPPORTED);
+    EXPECT_NE(std::string(scene.error().message()).find("TEXCOORD_1"), std::string::npos);
     EXPECT_TRUE(renderer.sampler_descs.empty());
     EXPECT_EQ(renderer.upload_batch_begin_count, 0);
 }
@@ -781,12 +781,12 @@ TEST(KeraGltfLoader, RejectsStaticMaterialUsingIncompatibleSamplers)
         writeStaticMaterialContractFixture(fixture_path, EStaticMaterialContractFixture::INCOMPATIBLE_SAMPLERS));
 
     NullRenderer renderer(true);
-    const kera::RendererResult<kera::GltfLoadedScene> scene =
+    const kera::Result<kera::GltfLoadedScene> scene =
         kera::loadGltfScene(renderer, {.path = fixture_path + ".gltf", .debug_name = "Incompatible Samplers"});
 
-    EXPECT_FALSE(scene.ok());
-    EXPECT_EQ(scene.errorCode(), kera::ERendererErrorCode::UNSUPPORTED);
-    EXPECT_NE(scene.errorMessage().find("incompatible samplers"), std::string::npos);
+    EXPECT_FALSE(scene);
+    EXPECT_EQ(scene.error().code(), kera::ErrorCode::UNSUPPORTED);
+    EXPECT_NE(std::string(scene.error().message()).find("incompatible samplers"), std::string::npos);
     EXPECT_TRUE(renderer.sampler_descs.empty());
     EXPECT_EQ(renderer.upload_batch_begin_count, 0);
 }
@@ -797,10 +797,10 @@ TEST(KeraGltfLoader, UsesActiveTextureSamplerWhenStaticMaterialHasNoBaseColorTex
     ASSERT_TRUE(writeStaticMaterialContractFixture(fixture_path, EStaticMaterialContractFixture::NORMAL_ONLY));
 
     NullRenderer renderer(true);
-    kera::RendererResult<kera::GltfLoadedScene> scene =
+    kera::Result<kera::GltfLoadedScene> scene =
         kera::loadGltfScene(renderer, {.path = fixture_path + ".gltf", .debug_name = "Normal Only"});
 
-    ASSERT_TRUE(scene.ok()) << scene.errorMessage();
+    ASSERT_TRUE(scene) << std::string(scene.error().message());
     ASSERT_EQ(scene.value().draw_items.size(), 1u);
     EXPECT_TRUE(scene.value().draw_items[0].material_textures.normal.isValid());
     ASSERT_EQ(renderer.sampler_descs.size(), 1u);
@@ -820,21 +820,21 @@ TEST(KeraGltfLoader, CancelsFailedMaterialTextureUploadBatches)
 
     NullRenderer upload_failure_renderer(true);
     upload_failure_renderer.texture_uploads_suceed = false;
-    const kera::RendererResult<kera::GltfLoadedModel> upload_failure =
+    const kera::Result<kera::GltfLoadedModel> upload_failure =
         kera::loadGltfModel(upload_failure_renderer, {.path = damaged_helmet_path, .debug_name = "UploadFailure"});
 
-    EXPECT_FALSE(upload_failure.ok());
+    EXPECT_FALSE(upload_failure);
     EXPECT_EQ(upload_failure_renderer.upload_batch_begin_count, 1);
     EXPECT_EQ(upload_failure_renderer.upload_batch_end_count, 0);
     EXPECT_EQ(upload_failure_renderer.upload_batch_cancel_count, 1);
 
     NullRenderer submit_failure_renderer(true);
     submit_failure_renderer.upload_batch_end_succeeds = false;
-    const kera::RendererResult<kera::GltfLoadedModel> submit_failure =
+    const kera::Result<kera::GltfLoadedModel> submit_failure =
         kera::loadGltfModel(submit_failure_renderer, {.path = damaged_helmet_path, .debug_name = "SubmitFailure"});
 
-    EXPECT_FALSE(submit_failure.ok());
-    EXPECT_EQ(submit_failure.errorCode(), kera::ERendererErrorCode::BACKEND_FAILURE);
+    EXPECT_FALSE(submit_failure);
+    EXPECT_EQ(submit_failure.error().code(), kera::ErrorCode::BACKEND_FAILURE);
     EXPECT_EQ(submit_failure_renderer.upload_batch_begin_count, 1);
     EXPECT_EQ(submit_failure_renderer.upload_batch_end_count, 1);
     EXPECT_EQ(submit_failure_renderer.upload_batch_cancel_count, 1);
@@ -846,13 +846,13 @@ TEST(KeraGltfLoader, PreservesAuthoredTangentsAndGeneratesFallbackTangents)
     ASSERT_TRUE(writeTangentGltfFixture(authored_base_path, true));
 
     NullRenderer authored_renderer(true);
-    kera::RendererResult<kera::GltfLoadedModel> authored_model =
+    kera::Result<kera::GltfLoadedModel> authored_model =
         kera::loadGltfModel(authored_renderer, {
                                                    .path = authored_base_path + ".gltf",
                                                    .debug_name = "Authored Tangent Material",
                                                    .require_material_textures = false,
                                                });
-    ASSERT_TRUE(authored_model.ok());
+    ASSERT_TRUE(authored_model);
     EXPECT_EQ(authored_model.value().index_count, 3u);
     EXPECT_EQ(authored_model.value().material_factors.base_color, glm::vec4(0.2f, 0.3f, 0.4f, 0.6f));
     EXPECT_EQ(authored_model.value().material_factors.emissive, glm::vec3(0.0f));
@@ -877,13 +877,13 @@ TEST(KeraGltfLoader, PreservesAuthoredTangentsAndGeneratesFallbackTangents)
     ASSERT_TRUE(writeTangentGltfFixture(generated_base_path, false));
 
     NullRenderer generated_renderer(true);
-    kera::RendererResult<kera::GltfLoadedModel> generated_model =
+    kera::Result<kera::GltfLoadedModel> generated_model =
         kera::loadGltfModel(generated_renderer, {
                                                     .path = generated_base_path + ".gltf",
                                                     .debug_name = "Generated Tangent Material",
                                                     .require_material_textures = false,
                                                 });
-    ASSERT_TRUE(generated_model.ok());
+    ASSERT_TRUE(generated_model);
     ASSERT_FALSE(generated_renderer.uploaded_vertices.empty());
     for (const kera::GltfVertex& vertex : generated_renderer.uploaded_vertices)
     {

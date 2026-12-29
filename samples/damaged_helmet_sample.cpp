@@ -112,21 +112,37 @@ namespace kera
 
     bool DamagedHelmetSample::createShaderPrograms()
     {
-        const auto source = m_renderer.shaderFile(damagedHelmetShader::kPath);
-        m_mesh_shader_program =
-            source.graphics(damagedHelmetShader::kMeshVertexEntryPoint, damagedHelmetShader::kMeshFragmentEntryPoint);
+        const auto mesh_shader =
+            m_renderer.loadShader(damagedHelmetShader::kPath, damagedHelmetShader::kMeshVertexEntryPoint,
+                                  damagedHelmetShader::kMeshFragmentEntryPoint);
 
-        if (!m_mesh_shader_program.isValid() ||
-            !validateSampleUniform<HelmetUniforms>(m_renderer, m_mesh_shader_program,
+        if (!mesh_shader)
+        {
+            sampleLogError(mesh_shader.error().message());
+            return false;
+        }
+
+        m_mesh_shader_program = *mesh_shader;
+
+        if (!validateSampleUniform<HelmetUniforms>(m_renderer, m_mesh_shader_program,
                                                    damagedHelmetShader::kHelmetParams))
         {
             return false;
         }
 
-        m_display_shader_program = source.graphics(damagedHelmetShader::kFullscreenVertexEntryPoint,
-                                                   damagedHelmetShader::kFullscreenFragmentEntryPoint);
+        const auto display_shader =
+            m_renderer.loadShader(damagedHelmetShader::kPath, damagedHelmetShader::kFullscreenVertexEntryPoint,
+                                  damagedHelmetShader::kFullscreenFragmentEntryPoint);
 
-        return m_display_shader_program.isValid();
+        if (!display_shader)
+        {
+            sampleLogError(display_shader.error().message());
+            return false;
+        }
+
+        m_display_shader_program = *display_shader;
+
+        return true;
     }
 
     bool DamagedHelmetSample::loadGltfModelResources()
@@ -207,7 +223,7 @@ namespace kera
     {
         const VertexInputLayout mesh_vertex_input = vertexLayout<GltfVertex>();
 
-        m_mesh_pipeline = m_renderer.createGraphicsPipeline({
+        const auto mesh_pipeline = m_renderer.createPipeline({
             .shader_program = m_mesh_shader_program,
             .vertex_input = mesh_vertex_input,
             .render_target = m_scene_render_target,
@@ -220,10 +236,13 @@ namespace kera
             .debug_name = stringView("DamagedHelmet Mesh Pipeline"),
         });
 
-        if (!m_mesh_pipeline.isValid())
+        if (!mesh_pipeline)
         {
+            sampleLogError(mesh_pipeline.error().message());
             return false;
         }
+
+        m_mesh_pipeline = *mesh_pipeline;
 
         KeraUniformRingBufferInfo ring_info = m_renderer.getUniformRingBufferInfo(m_uniform_buffer.handle);
 
@@ -256,17 +275,20 @@ namespace kera
 
         const VertexInputLayout display_vertex_input = vertexLayout<FullscreenTriangleVertex>();
 
-        m_display_pipeline = m_renderer.createGraphicsPipeline({
+        const auto display_pipeline = m_renderer.createPipeline({
             .shader_program = m_display_shader_program,
             .vertex_input = display_vertex_input,
             .cull_mode = ECullModeKind::NONE,
             .debug_name = stringView("DamagedHelmet Display Pipeline"),
         });
 
-        if (!m_display_pipeline.isValid())
+        if (!display_pipeline)
         {
+            sampleLogError(display_pipeline.error().message());
             return false;
         }
+
+        m_display_pipeline = *display_pipeline;
 
         m_display_descriptor_set = m_renderer.createDescriptorSet(m_display_pipeline);
         return m_display_descriptor_set.isValid() &&

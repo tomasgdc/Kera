@@ -278,23 +278,63 @@ namespace kera
 
     bool MultiPassRenderingSample::createShaderPrograms()
     {
-        const auto source = m_renderer.shaderFile(kShaderPath);
-        m_scene_shader_program = source.graphics("sceneVertexMain", "sceneFragmentMain", "Multi-Pass Scene Shader");
-        m_shadow_shader_program = source.graphics("shadowVertexMain", "shadowFragmentMain", "Multi-Pass Shadow Shader");
-        m_composite_shader_program =
-            source.graphics("compositeVertexMain", "compositeFragmentMain", "Multi-Pass Composite Shader");
-        m_shadow_preview_shader_program =
-            source.graphics("compositeVertexMain", "shadowPreviewFragmentMain", "Multi-Pass Shadow Preview Shader");
-        m_shadow_inset_shader_program =
-            source.graphics("compositeVertexMain", "shadowInsetFragmentMain", "Multi-Pass Shadow Inset Shader");
-        m_msaa_comparison_shader_program =
-            source.graphics("compositeVertexMain", "msaaComparisonFragmentMain", "Multi-Pass MSAA Comparison Shader");
-        m_shadow_comparison_shader_program = source.graphics("compositeVertexMain", "shadowComparisonFragmentMain",
-                                                             "Multi-Pass Shadow Comparison Shader");
-        return m_scene_shader_program.isValid() && m_shadow_shader_program.isValid() &&
-               m_composite_shader_program.isValid() && m_shadow_preview_shader_program.isValid() &&
-               m_shadow_inset_shader_program.isValid() && m_msaa_comparison_shader_program.isValid() &&
-               m_shadow_comparison_shader_program.isValid();
+        const auto load_program =
+            [this](ShaderProgramHandle& program, const char* vertex, const char* fragment, const char* name)
+        {
+            const auto shader = m_renderer.loadShader(kShaderPath, vertex, fragment, name);
+
+            if (!shader)
+            {
+                sampleLogError(std::string(name) + ": " + shader.error().message());
+                return false;
+            }
+
+            program = *shader;
+            return true;
+        };
+
+        if (!load_program(m_scene_shader_program, "sceneVertexMain", "sceneFragmentMain", "Multi-Pass Scene Shader"))
+        {
+            return false;
+        }
+
+        if (!load_program(m_shadow_shader_program, "shadowVertexMain", "shadowFragmentMain",
+                          "Multi-Pass Shadow Shader"))
+        {
+            return false;
+        }
+
+        if (!load_program(m_composite_shader_program, "compositeVertexMain", "compositeFragmentMain",
+                          "Multi-Pass Composite Shader"))
+        {
+            return false;
+        }
+
+        if (!load_program(m_shadow_preview_shader_program, "compositeVertexMain", "shadowPreviewFragmentMain",
+                          "Multi-Pass Shadow Preview Shader"))
+        {
+            return false;
+        }
+
+        if (!load_program(m_shadow_inset_shader_program, "compositeVertexMain", "shadowInsetFragmentMain",
+                          "Multi-Pass Shadow Inset Shader"))
+        {
+            return false;
+        }
+
+        if (!load_program(m_msaa_comparison_shader_program, "compositeVertexMain", "msaaComparisonFragmentMain",
+                          "Multi-Pass MSAA Comparison Shader"))
+        {
+            return false;
+        }
+
+        if (!load_program(m_shadow_comparison_shader_program, "compositeVertexMain", "shadowComparisonFragmentMain",
+                          "Multi-Pass Shadow Comparison Shader"))
+        {
+            return false;
+        }
+
+        return true;
     }
 
     bool MultiPassRenderingSample::loadSponzaSceneIfAvailable()
@@ -376,6 +416,7 @@ namespace kera
             m_renderer.createVertexBuffer(scene_vertices, stringView("Multi-Pass Scene Vertex Buffer")).handle;
         if (!m_scene_vertex_buffer.isValid()) return false;
         m_scene_index_buffer = m_renderer.createIndexBuffer(scene_indices, stringView("Multi-Pass Scene Index Buffer"));
+
         if (!m_scene_index_buffer.isValid()) return false;
         m_fullscreen_vertex_buffer =
             m_renderer.createVertexBuffer(fullscreen_vertices, stringView("Multi-Pass Fullscreen Vertex Buffer"));
@@ -409,6 +450,7 @@ namespace kera
                 .debug_name = stringView("Attachment Playground Shadow Depth Pipeline"),
             },
             &error);
+
         if (!m_shadow_pipeline.isValid())
         {
             logAttachmentFailure("Failed to create Attachment Playground shadow pipeline", error);
@@ -417,40 +459,56 @@ namespace kera
 
         const VertexInputLayout composite_vertex_input = vertexLayout<FullscreenTriangleVertex>();
 
-        m_composite_pipeline = m_renderer.createGraphicsPipeline({
-            .shader_program = m_composite_shader_program,
-            .vertex_input = composite_vertex_input,
-            .cull_mode = ECullModeKind::NONE,
-            .debug_name = stringView("Attachment Playground Composite Pipeline"),
-        });
+        const auto create_fullscreen_pipeline = [this, &composite_vertex_input](GraphicsPipelineHandle& target,
+                                                                                ShaderProgramHandle program,
+                                                                                const char* name)
+        {
+            const auto pipeline = m_renderer.createPipeline({
+                .shader_program = program,
+                .vertex_input = composite_vertex_input,
+                .cull_mode = ECullModeKind::NONE,
+                .debug_name = stringView(name),
+            });
 
-        m_shadow_preview_pipeline = m_renderer.createGraphicsPipeline({
-            .shader_program = m_shadow_preview_shader_program,
-            .vertex_input = composite_vertex_input,
-            .cull_mode = ECullModeKind::NONE,
-            .debug_name = stringView("Attachment Playground Shadow Preview Pipeline"),
-        });
+            if (!pipeline)
+            {
+                sampleLogError(std::string(name) + ": " + pipeline.error().message());
+                return false;
+            }
 
-        m_shadow_inset_pipeline = m_renderer.createGraphicsPipeline({
-            .shader_program = m_shadow_inset_shader_program,
-            .vertex_input = composite_vertex_input,
-            .cull_mode = ECullModeKind::NONE,
-            .debug_name = stringView("Attachment Playground Shadow Inset Pipeline"),
-        });
+            target = *pipeline;
+            return true;
+        };
 
-        m_msaa_comparison_pipeline = m_renderer.createGraphicsPipeline({
-            .shader_program = m_msaa_comparison_shader_program,
-            .vertex_input = composite_vertex_input,
-            .cull_mode = ECullModeKind::NONE,
-            .debug_name = stringView("Attachment Playground MSAA Comparison Pipeline"),
-        });
+        if (!create_fullscreen_pipeline(m_composite_pipeline, m_composite_shader_program,
+                                        "Attachment Playground Composite Pipeline"))
+        {
+            return false;
+        }
 
-        m_shadow_comparison_pipeline = m_renderer.createGraphicsPipeline({
-            .shader_program = m_shadow_comparison_shader_program,
-            .vertex_input = composite_vertex_input,
-            .cull_mode = ECullModeKind::NONE,
-            .debug_name = stringView("Attachment Playground Shadow Comparison Pipeline"),
-        });
+        if (!create_fullscreen_pipeline(m_shadow_preview_pipeline, m_shadow_preview_shader_program,
+                                        "Attachment Playground Shadow Preview Pipeline"))
+        {
+            return false;
+        }
+
+        if (!create_fullscreen_pipeline(m_shadow_inset_pipeline, m_shadow_inset_shader_program,
+                                        "Attachment Playground Shadow Inset Pipeline"))
+        {
+            return false;
+        }
+
+        if (!create_fullscreen_pipeline(m_msaa_comparison_pipeline, m_msaa_comparison_shader_program,
+                                        "Attachment Playground MSAA Comparison Pipeline"))
+        {
+            return false;
+        }
+
+        if (!create_fullscreen_pipeline(m_shadow_comparison_pipeline, m_shadow_comparison_shader_program,
+                                        "Attachment Playground Shadow Comparison Pipeline"))
+        {
+            return false;
+        }
 
         m_scene_sampler = m_renderer.createSampler({});
         m_shadow_inset_sampler = m_renderer.createSampler({
@@ -460,31 +518,40 @@ namespace kera
             .debug_name = stringView("Attachment Playground Shadow Inset Sampler"),
         });
 
-        if (!m_composite_pipeline.isValid() || !m_shadow_preview_pipeline.isValid() ||
-            !m_shadow_inset_pipeline.isValid() || !m_msaa_comparison_pipeline.isValid() ||
-            !m_shadow_comparison_pipeline.isValid() || !m_scene_sampler.isValid() || !m_shadow_inset_sampler.isValid())
+        if (!m_scene_sampler.isValid() || !m_shadow_inset_sampler.isValid())
         {
             return false;
         }
+
         return !m_uses_sponza || createSponzaPipelines();
     }
 
     bool MultiPassRenderingSample::createSponzaPipelines()
     {
-        const auto source = m_renderer.shaderFile(kShaderPath);
-        m_sponza_scene_shader_program = source.graphics(multiPassSponzaShader::kSceneVertexEntryPoint,
-                                                        multiPassSponzaShader::kSceneFragmentEntryPoint,
-                                                        "Attachment Playground Sponza Scene Shader");
+        const auto sponza_scene_shader = m_renderer.loadShader(
+            kShaderPath, multiPassSponzaShader::kSceneVertexEntryPoint, multiPassSponzaShader::kSceneFragmentEntryPoint,
+            "Attachment Playground Sponza Scene Shader");
 
-        m_sponza_shadow_shader_program = source.graphics(multiPassSponzaShader::kShadowVertexEntryPoint,
-                                                         multiPassSponzaShader::kShadowFragmentEntryPoint,
-                                                         "Attachment Playground Sponza Shadow Shader");
-
-        if (!m_sponza_scene_shader_program.isValid() || !m_sponza_shadow_shader_program.isValid())
+        if (!sponza_scene_shader)
         {
-            sampleLogError("Failed to create Attachment Playground Sponza shader programs.");
+            sampleLogError(sponza_scene_shader.error().message());
             return false;
         }
+
+        m_sponza_scene_shader_program = *sponza_scene_shader;
+
+        const auto sponza_shadow_shader = m_renderer.loadShader(
+            kShaderPath, multiPassSponzaShader::kShadowVertexEntryPoint,
+            multiPassSponzaShader::kShadowFragmentEntryPoint, "Attachment Playground Sponza Shadow Shader");
+
+        if (!sponza_shadow_shader)
+        {
+            sampleLogError(sponza_shadow_shader.error().message());
+            return false;
+        }
+
+        m_sponza_shadow_shader_program = *sponza_shadow_shader;
+
         if (!validateSampleUniform<SponzaSceneUniforms>(m_renderer, m_sponza_scene_shader_program,
                                                         multiPassSponzaShader::kSceneParams) ||
             !validateSampleUniform<SponzaShadowUniforms>(m_renderer, m_sponza_shadow_shader_program,

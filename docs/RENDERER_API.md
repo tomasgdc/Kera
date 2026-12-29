@@ -74,8 +74,9 @@ Use an existing Vulkan-capable SDL window and its drawable size in pixels.
 Run from the repository root or adjust the shader path. The default shader
 entry points are `vertexMain` and `fragmentMain`.
 
-The following blocks share one scope. Check each result before continuing.
-On failure, [release what succeeded](#at-shutdown) and stop setup.
+The following examples share a scope and assume that the setup function returns
+`bool`. If a step fails, [release any resources you created](#at-shutdown)
+before returning `false`.
 
 ```cpp
 auto renderer = kera::Renderer::create({
@@ -85,23 +86,62 @@ auto renderer = kera::Renderer::create({
     .height = height,
 });
 
-auto program = renderer.loadShader("samples/shaders/triangle.slang");
+if (!renderer.isValid())
+{
+    return false;
+}
 
-auto pipeline = renderer.createGraphicsPipeline({
+const auto shader = renderer.loadShader("samples/shaders/triangle.slang");
+
+if (!shader)
+{
+    keraLog(KERA_LOG_LEVEL_ERROR, kera::stringView(shader.error().message()));
+    return false;
+}
+
+const auto program = *shader;
+const auto created = renderer.createPipeline({
     .shader_program = program,
     .vertex_input = kera::vertexLayout<Vertex>(),
 });
+
+if (!created)
+{
+    keraLog(KERA_LOG_LEVEL_ERROR, kera::stringView(created.error().message()));
+    renderer.destroyShaderProgram(program);
+    return false;
+}
+
+const auto pipeline = *created;
 ```
 
-Check `isValid()` after creating the renderer, shader program, and pipeline.
-Kera returns errors and validation reports instead of throwing exceptions.
-When you create a pipeline, Kera checks the vertex layout against the shader
-inputs. If that check fails, [diagnose the layout error](#diagnose-a-layout-error).
+`Renderer::create()` returns a renderer. Check it with `isValid()`.
+In contrast, `loadShader()` and `createPipeline()` return `kera::Result<T>`.
+Check the result before accessing its contents:
+
+- On success, use `*result` or `result.value()` to access the value, or
+  `result->member` to access a member. To move an owner out of a result,
+  use `*std::move(result)`.
+- On failure, use `result.error()` to inspect the error.
+
+A `Result<void>` reports success or failure without returning a value.
+
+Switch on `result.error().code()` rather than matching the message text.
+Each error stores up to 511 bytes of diagnostic text plus a null terminator. Slang compilation
+failures include compiler diagnostics. Pipeline creation distinguishes invalid
+programs, missing reflection and vertex layout mismatches. To see all issues,
+[diagnose the layout error](#diagnose-a-layout-error). Older ABI tables
+without checked creation callbacks report `BACKEND_FAILURE` when a backend
+returns an invalid handle without a diagnosis.
+
+The shader and pipeline results contain raw handles. You must destroy the
+pipeline before destroying its shader program. The lower-level methods
+`shaderFile(path).graphics()` and `createGraphicsPipeline()` return handles directly.
 
 ### Loading Slang shaders
 
 `loadShader` uses `vertexMain` and `fragmentMain` by default. To use other
-entry points, pass the vertex name first, then the fragment name.
+entry points, pass the vertex entry point first, followed by the fragment entry point.
 
 ```cpp
 renderer.addShaderSearchDirectory("samples/shaders");
@@ -109,7 +149,7 @@ auto triangle = renderer.loadShader("triangle.slang");
 auto scene = renderer.loadShader("multi_pass.slang", "sceneVertexMain", "sceneFragmentMain");
 ```
 
-Kera checks the path as given. If a relative path doesn't match a file,
+Check each result before using the program. Kera first checks the path as given. If a relative path doesn't match a file,
 Kera tries each search directory in the order you added it. These directories
 don't affect how Slang resolves imports.
 
@@ -119,8 +159,8 @@ optional debug name.
 
 ```cpp
 auto source = renderer.shaderFile("multi_pass.slang");
-auto scene = source.graphics("sceneVertexMain", "sceneFragmentMain", "Scene");
-auto shadow = source.graphics("shadowVertexMain", "shadowFragmentMain", "Shadow");
+auto sceneProgram = source.graphics("sceneVertexMain", "sceneFragmentMain", "Scene");
+auto shadowProgram = source.graphics("shadowVertexMain", "shadowFragmentMain", "Shadow");
 ```
 
 To name a program without changing its entry points, use
@@ -129,10 +169,11 @@ For SPIR-V, use `createGraphicsShaderProgram` instead.
 
 - **Lifetime:** `source` borrows the path and renderer. Keep the path string
   alive and don't move or destroy the renderer while you use `source`.
-- **Errors:** If `program.isValid()` is false, check the renderer log for
-  the file name, entry point, and Slang compiler messages.
-- **Cleanup:** Call `renderer.destroyShaderProgram(program)` for each valid
-  program when you're done with it.
+- **Errors:** If `loadShader()` fails, read `result.error().message()`. For
+  handles returned by `graphics()`, check `isValid()` and consult the renderer
+  log if the handle is invalid.
+- **Cleanup:** Call `renderer.destroyShaderProgram(program)` once for each
+  valid program after destroying all pipelines that use it.
 
 ### Typed buffers
 
@@ -243,7 +284,7 @@ constexpr auto streams = kera::VertexInputLayoutBuilder{}
     .vertex<Vertex>()          // Binding 0: one record per vertex.
     .instance<InstanceData>()  // Binding 1: one record per instance.
     .layout();
-static_assert(streams.ok());
+static_assert(streams);
 ```
 
 Each builder call takes the lowest free slot. If both inputs have a field with the
@@ -289,13 +330,14 @@ The shader declares `ParameterBlock<Uniforms> globalParams`. Pass
 setup function that returns `bool`:
 
 ```cpp
-auto program = renderer.loadShader("samples/shaders/instanced_triangle.slang");
+auto shader = renderer.loadShader("samples/shaders/instanced_triangle.slang");
 
-if (!program.isValid())
+if (!shader)
 {
     return false;
 }
 
+const auto program = *shader;
 const auto report = renderer.validateUniformLayout<Camera>(program, "globalParams");
 
 if (report.issue_count != 0)
@@ -310,8 +352,8 @@ if (report.issue_count != 0)
 }
 ```
 
-The program check searches all descriptor sets and needs a unique binding
-name. A typed descriptor write checks only the selected set. Both checks
+Program validation searches all descriptor sets, so the binding name must
+be unique across those sets. A typed descriptor write checks only the selected set. Both checks
 support constant buffers and parameter blocks.
 
 Kera matches registered fields by name, then checks offsets, sizes, scalar types and
@@ -377,7 +419,7 @@ if (slot < slotCount && renderer.uploadUniformBuffer(camera, frame, uniforms))
     auto writer = renderer.updateDescriptors(sets[slot], frame);
     writer.uniform("globalParams", camera);
 
-    if (writer.ok())
+    if (writer)
     {
         renderer.bindPipeline(frame, pipeline);
         renderer.bindVertexBuffer(frame, 0, mesh);
@@ -439,9 +481,9 @@ typed buffer changes how Kera selects the byte offset, even if you specify a typ
 Typed writes bind `sizeof(Camera)` bytes. Kera can reuse a successful layout
 check for the same descriptor set, binding name and C++ type.
 
-On a mismatch, `writer.ok()` returns `false` and `writer.validationReport()`
-lists the issues. The writer skips that write and the rest of the chain.
-Earlier writes remain in effect.
+If a layout does not match, `if (!writer)` detects the failure. Inspect
+`writer.validationReport()` for details. The writer skips the failed write
+and all subsequent writes in the chain. Earlier writes remain in effect.
 
 Copy diagnostics while the writer is alive and before the next validation
 call on the same renderer.
@@ -459,19 +501,20 @@ buffer. Choose the layout that matches the shadow shader:
 constexpr auto meshLayout = kera::vertexLayout<kera::GltfVertex>();
 constexpr auto opaque = meshLayout.only("position");
 constexpr auto alphaTested = meshLayout.only("position", "uv");
-static_assert(opaque.ok() && alphaTested.ok());
+static_assert(opaque && alphaTested);
 ```
 
 `only()` takes registered shader field names, not C++ aliases or semantics.
 Each requested name must match exactly one field across all streams.
-It returns the fields in the requested order. It keeps the
-original bindings, offsets and stride, so you do not need to repack the mesh.
+The selected fields appear in the requested order and retain their original
+bindings, offsets and strides. You do not need to repack the mesh.
 
 ### Diagnose a layout error
 
-- **Construction:** check `layout.ok()` and `layout.error`. A layout can hold
-  16 bindings and 32 fields. Missing, repeated or ambiguous selections fail.
-- **Shader matching:** pipeline creation checks names, formats and binding
+- **Construction:** If `!layout` is true, inspect `layout.error`. A layout can
+  hold up to 16 bindings and 32 fields. Missing, repeated or ambiguous field
+  names cause selection to fail.
+- **Shader matching:** Pipeline creation checks names, formats and binding
   strides. To see diagnostics first, validate against the intended program:
 
 ```cpp
