@@ -39,11 +39,6 @@ namespace kera
         }
     }  // namespace
 
-    std::string resolveShaderPath(const std::string& shader_path)
-    {
-        return resolveSampleFilePath(shader_path);
-    }
-
     std::string resolveSampleAssetPath(const std::string& asset_path)
     {
         return resolveSampleFilePath(asset_path);

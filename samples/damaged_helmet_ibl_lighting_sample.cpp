@@ -126,14 +126,9 @@ namespace kera
 
     bool DamagedHelmetIBLLightingSample::createShaderPrograms()
     {
-        const std::string shader_path = resolveShaderPath(damagedHelmetIblShader::kPath);
-        m_mesh_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView(damagedHelmetIblShader::kMeshVertexEntryPoint),
-            .fragment_entry_point = stringView(damagedHelmetIblShader::kMeshFragmentEntryPoint),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = {},
-        });
+        const auto source = m_renderer.shaderFile(damagedHelmetIblShader::kPath);
+        m_mesh_shader_program = source.graphics(damagedHelmetIblShader::kMeshVertexEntryPoint,
+                                                damagedHelmetIblShader::kMeshFragmentEntryPoint);
 
         if (!m_mesh_shader_program.isValid() ||
             !validateSampleUniform<HelmetUniforms>(m_renderer, m_mesh_shader_program,
@@ -142,26 +137,16 @@ namespace kera
             return false;
         }
 
-        m_display_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView(damagedHelmetIblShader::kFullscreenVertexEntryPoint),
-            .fragment_entry_point = stringView(damagedHelmetIblShader::kFullscreenFragmentEntryPoint),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = {},
-        });
+        m_display_shader_program = source.graphics(damagedHelmetIblShader::kFullscreenVertexEntryPoint,
+                                                   damagedHelmetIblShader::kFullscreenFragmentEntryPoint);
 
         if (!m_display_shader_program.isValid())
         {
             return false;
         }
 
-        m_skybox_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView(damagedHelmetIblShader::kSkyboxVertexEntryPoint),
-            .fragment_entry_point = stringView(damagedHelmetIblShader::kSkyboxFragmentEntryPoint),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = {},
-        });
+        m_skybox_shader_program = source.graphics(damagedHelmetIblShader::kSkyboxVertexEntryPoint,
+                                                  damagedHelmetIblShader::kSkyboxFragmentEntryPoint);
 
         return m_skybox_shader_program.isValid() &&
                validateSampleUniform<HelmetUniforms>(m_renderer, m_skybox_shader_program,

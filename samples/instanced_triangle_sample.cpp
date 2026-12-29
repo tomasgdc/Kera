@@ -20,8 +20,6 @@ namespace kera
         namespace instancedTriangleShader
         {
             constexpr const char* kPath = "shaders/instanced_triangle.slang";
-            constexpr const char* kVertexEntryPoint = "vertexMain";
-            constexpr const char* kFragmentEntryPoint = "fragmentMain";
             constexpr const char* kGlobalParams = "globalParams";
         }  // namespace instancedTriangleShader
 
@@ -59,14 +57,7 @@ namespace kera
 
     bool InstancedTriangleSample::createShaderProgram()
     {
-        const std::string shader_path = resolveShaderPath(instancedTriangleShader::kPath);
-        m_shader_program = m_renderer.createGraphicsShaderProgram({
-            .path = sampleStringView(shader_path),
-            .vertex_entry_point = stringView(instancedTriangleShader::kVertexEntryPoint),
-            .fragment_entry_point = stringView(instancedTriangleShader::kFragmentEntryPoint),
-            .source = EShaderSourceKind::SLANG_FILE,
-            .debug_name = {},
-        });
+        m_shader_program = m_renderer.loadShader(instancedTriangleShader::kPath);
         return m_shader_program.isValid() &&
                validateSampleUniform<Uniforms>(m_renderer, m_shader_program, instancedTriangleShader::kGlobalParams);
     }

@@ -212,6 +212,8 @@ namespace kera
             sampleLogError("Failed to create renderer");
             return false;
         }
+        renderer.addShaderSearchDirectory("..");
+        renderer.addShaderSearchDirectory("samples");
         m_renderer = std::make_unique<Renderer>(std::move(renderer));
 
         m_renderer->initializeUi();

@@ -710,6 +710,52 @@ namespace kera
             return isValid() && m_api->is_ui_available(m_renderer) != 0;
         }
 
+        // Borrows the renderer and path; both must outlive the helper. Each pass creates a separate program.
+        class ShaderFile
+        {
+        public:
+            KeraShaderProgramHandle graphics(const char* vertex = nullptr, const char* fragment = nullptr,
+                                             const char* debug_name = nullptr) const noexcept
+            {
+                GraphicsShaderProgramDesc desc{};
+                desc.path = m_path;
+                if (vertex)
+                {
+                    desc.vertex_entry_point = stringView(vertex);
+                }
+                if (fragment)
+                {
+                    desc.fragment_entry_point = stringView(fragment);
+                }
+                desc.debug_name = stringView(debug_name);
+                return m_renderer.createGraphicsShaderProgram(desc);
+            }
+
+        private:
+            friend class Renderer;
+            ShaderFile(Renderer& renderer, KeraStringView path) : m_renderer(renderer), m_path(path) {}
+
+            Renderer& m_renderer;
+            KeraStringView m_path;
+        };
+
+        bool addShaderSearchDirectory(const char* directory) noexcept
+        {
+            return isValid() && KERA_RENDERER_API_HAS_MEMBER(m_api, add_shader_search_directory) &&
+                   m_api->add_shader_search_directory(m_renderer, stringView(directory)) != 0;
+        }
+
+        ShaderFile shaderFile(const char* path) noexcept
+        {
+            return {*this, stringView(path)};
+        }
+
+        KeraShaderProgramHandle loadShader(const char* path, const char* vertex = nullptr,
+                                           const char* fragment = nullptr, const char* debug_name = nullptr) noexcept
+        {
+            return shaderFile(path).graphics(vertex, fragment, debug_name);
+        }
+
         KeraShaderProgramHandle createGraphicsShaderProgram(const GraphicsShaderProgramDesc& desc) noexcept
         {
             if (!isValid())
