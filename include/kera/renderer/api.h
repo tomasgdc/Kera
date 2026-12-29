@@ -572,11 +572,14 @@ namespace kera
         KeraStringView debug_name{};
     };
 
+    /// Owns color formats in pass attachment order. An empty list is valid for a depth-only pass.
     class AttachmentColorFormats
     {
     public:
+        /// Creates an empty list.
         constexpr AttachmentColorFormats() noexcept = default;
 
+        /// Stores the ordered formats. Checked pipeline creation rejects lists over the attachment limit.
         template <typename... Formats>
         constexpr AttachmentColorFormats(ETextureFormat first, Formats... rest) noexcept : m_count(1 + sizeof...(rest))
         {
@@ -598,10 +601,13 @@ namespace kera
         size_t m_count{};
     };
 
+    /// Specifies a depth attachment when present. The default means no depth attachment.
     class AttachmentDepthFormat
     {
     public:
+        /// Specifies no depth attachment.
         constexpr AttachmentDepthFormat() noexcept = default;
+        /// Specifies a depth attachment with the given format.
         constexpr AttachmentDepthFormat(ETextureFormat format) noexcept : m_format(format), m_present(true) {}
 
     private:
@@ -610,20 +616,21 @@ namespace kera
         bool m_present = false;
     };
 
+    /// Describes a graphics pipeline for explicit attachments, without a render target handle.
     struct AttachmentPipelineCreateDesc
     {
         KeraShaderProgramHandle shader_program{};
-        VertexInputLayout vertex_input{};
-        AttachmentColorFormats color_formats{};
+        VertexInputLayout vertex_input{};        ///< Any referenced field names must outlive the creation call.
+        AttachmentColorFormats color_formats{};  ///< Must match the pass's color formats in order.
         AttachmentDepthFormat depth_format{};
-        KeraAttachmentSampleCount sample_count = KERA_ATTACHMENT_SAMPLE_COUNT_1;
+        KeraAttachmentSampleCount sample_count = KERA_ATTACHMENT_SAMPLE_COUNT_1;  ///< Must match the pass.
         EPrimitiveTopologyKind topology = EPrimitiveTopologyKind::TRIANGLE_LIST;
         ECullModeKind cull_mode = ECullModeKind::BACK;
         EFrontFaceKind front_face = EFrontFaceKind::CLOCKWISE;
         EBlendModeKind blend_mode = EBlendModeKind::OPAQUE;
         bool depth_test = false;
         bool depth_write = false;
-        KeraStringView debug_name{};
+        KeraStringView debug_name{};  ///< Optional borrowed name; keep its storage valid until creation returns.
     };
 
     class Frame;
@@ -1167,12 +1174,21 @@ namespace kera
             return m_api->create_attachment_texture(m_renderer, &desc, error);
         }
 
+        /// Creates a graphics pipeline for passes that match the descriptor's formats and sample count.
+        /// @param desc Requires at least one attachment. Depth testing or writing requires a depth format.
+        /// @return A handle to destroy through this renderer before destroying its shader program,
+        /// or an error. Incompatible ABI versions and missing creation callbacks report UNSUPPORTED.
         Result<KeraGraphicsPipelineHandle> createAttachmentPipeline(const AttachmentPipelineCreateDesc& desc)
         {
             using Output = Result<KeraGraphicsPipelineHandle>;
             if (!isValid())
             {
                 return Output::failure(ErrorCode::INVALID_STATE, "Renderer is not initialized.");
+            }
+
+            if (m_api->abi_version != KERA_RENDERER_ABI_VERSION)
+            {
+                return Output::failure(ErrorCode::UNSUPPORTED, "Unsupported renderer ABI version.");
             }
 
             if (!desc.shader_program.isValid())

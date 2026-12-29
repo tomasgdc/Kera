@@ -476,6 +476,7 @@ TEST(KeraRendererPublicApi, CheckedAttachmentPipelineForwardsOwnedFormatsAndStat
     using Format = kera::ETextureFormat;
     int calls = 0;
     KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
     api.struct_size = sizeof(api);
     api.destroy = +[](KeraRenderer*) {};
     api.create_attachment_graphics_pipeline =
@@ -523,6 +524,7 @@ TEST(KeraRendererPublicApi, CheckedAttachmentPipelinePreservesDepthOnlyVertexSub
 {
     int calls = 0;
     KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
     api.struct_size = sizeof(api);
     api.destroy = +[](KeraRenderer*) {};
     api.create_attachment_graphics_pipeline =
@@ -568,6 +570,7 @@ TEST(KeraRendererPublicApi, CheckedAttachmentPipelineRejectsInvalidInputsBeforeD
     using Format = kera::ETextureFormat;
     int calls = 0;
     KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
     api.struct_size = sizeof(api);
     api.destroy = +[](KeraRenderer*) {};
     api.create_attachment_graphics_pipeline =
@@ -612,6 +615,7 @@ TEST(KeraRendererPublicApi, CheckedAttachmentPipelineMapsAndCopiesBorrowedErrors
 {
     char message[] = "busy!";
     KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
     api.struct_size = sizeof(api);
     api.destroy = +[](KeraRenderer*) {};
     api.create_attachment_graphics_pipeline =
@@ -629,6 +633,29 @@ TEST(KeraRendererPublicApi, CheckedAttachmentPipelineMapsAndCopiesBorrowedErrors
     message[0] = 'X';
     EXPECT_EQ(result.error().code(), kera::ErrorCode::RESOURCE_IN_USE);
     EXPECT_STREQ(result.error().message(), "busy");
+}
+
+TEST(KeraRendererPublicApi, CheckedAttachmentPipelineRejectsIncompatibleAbiBeforeDispatch)
+{
+    int calls = 0;
+    KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION + 1;
+    api.struct_size = sizeof(api);
+    api.destroy = +[](KeraRenderer*) {};
+    api.create_attachment_graphics_pipeline =
+        +[](KeraRenderer* renderer, const KeraAttachmentGraphicsPipelineDesc*, KeraAttachmentError*)
+    {
+        ++*reinterpret_cast<int*>(renderer);
+        return KeraGraphicsPipelineHandle{1, 1};
+    };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&calls), &api);
+    const auto result = renderer.createAttachmentPipeline({
+        .shader_program = {1, 1},
+        .color_formats = {kera::ETextureFormat::RGBA8},
+    });
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code(), kera::ErrorCode::UNSUPPORTED);
+    EXPECT_EQ(calls, 0);
 }
 
 TEST(KeraRendererPublicApi, CoreAttachmentsValidatePublicDescriptors)
