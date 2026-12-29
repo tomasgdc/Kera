@@ -327,11 +327,26 @@ namespace kera
     bool MultiPassRenderingSample::recordFrame(RenderContext& context)
     {
         const FrameHandle frame = context.frame();
-        if (!prepareFrame(frame)) return false;
-        if (!renderShadowMaps(frame)) return false;
-        if (!renderMainScene(frame)) return false;
-        if (!renderComparisons(frame)) return false;
-        if (!compositeToBackbuffer(context)) return false;
+        if (!prepareFrame(frame))
+        {
+            return false;
+        }
+        if (!renderShadowMaps(frame))
+        {
+            return false;
+        }
+        if (!renderMainScene(frame))
+        {
+            return false;
+        }
+        if (!renderComparisons(frame))
+        {
+            return false;
+        }
+        if (!compositeToBackbuffer(context))
+        {
+            return false;
+        }
         return scheduleCapture(frame);
     }
 
@@ -549,13 +564,13 @@ namespace kera
 
     bool MultiPassRenderingSample::compositeToBackbuffer(RenderContext& context)
     {
-        constexpr auto scope = AttachmentPassTimingScope::BACKBUFFER_COMPOSITE;
-        if (!beginPerformanceTimingScope(context.frame(), scope))
+        constexpr auto kScope = AttachmentPassTimingScope::BACKBUFFER_COMPOSITE;
+        if (!beginPerformanceTimingScope(context.frame(), kScope))
         {
             return false;
         }
         context.recordBackbuffer(getClearColor(), [this](RenderPassRecording& pass) { drawComposite(pass); });
-        return endPerformanceTimingScope(context.frame(), scope);
+        return endPerformanceTimingScope(context.frame(), kScope);
     }
 
     void MultiPassRenderingSample::drawComposite(RenderPassRecording& pass)
@@ -665,12 +680,12 @@ namespace kera
         ok &= load(m_scene_shader_program, "sceneVertexMain", "sceneFragmentMain", "Scene");
         ok &= load(m_shadow_shader_program, "shadowVertexMain", "shadowFragmentMain", "Shadow");
 
-        constexpr auto screen = "compositeVertexMain";
-        ok &= load(m_composite_shader_program, screen, "compositeFragmentMain", "Composite");
-        ok &= load(m_shadow_preview_shader_program, screen, "shadowPreviewFragmentMain", "Shadow Preview");
-        ok &= load(m_shadow_inset_shader_program, screen, "shadowInsetFragmentMain", "Shadow Inset");
-        ok &= load(m_msaa_comparison_shader_program, screen, "msaaComparisonFragmentMain", "MSAA Comparison");
-        ok &= load(m_shadow_comparison_shader_program, screen, "shadowComparisonFragmentMain", "Shadow Comparison");
+        constexpr auto kScreen = "compositeVertexMain";
+        ok &= load(m_composite_shader_program, kScreen, "compositeFragmentMain", "Composite");
+        ok &= load(m_shadow_preview_shader_program, kScreen, "shadowPreviewFragmentMain", "Shadow Preview");
+        ok &= load(m_shadow_inset_shader_program, kScreen, "shadowInsetFragmentMain", "Shadow Inset");
+        ok &= load(m_msaa_comparison_shader_program, kScreen, "msaaComparisonFragmentMain", "MSAA Comparison");
+        ok &= load(m_shadow_comparison_shader_program, kScreen, "shadowComparisonFragmentMain", "Shadow Comparison");
         return ok;
     }
 
@@ -990,7 +1005,10 @@ namespace kera
                                                    TextureHandle shadow)
     {
         set = m_renderer.createDescriptorSet(pipeline);
-        if (!set.isValid()) return false;
+        if (!set.isValid())
+        {
+            return false;
+        }
 
         auto writer = m_renderer.updateDescriptors(set);
         writer.sampledImage("shadowTexture", shadow);
@@ -1044,7 +1062,10 @@ namespace kera
                 bindSurfaceTextures(writer, draw);
                 writer.sampledImage(multiPassSponzaShader::kShadowTexture, shadow_texture);
                 writer.sampler(multiPassSponzaShader::kShadowSampler, m_shadow_inset_sampler);
-                if (!checkDescriptorUpdate(writer)) return false;
+                if (!checkDescriptorUpdate(writer))
+                {
+                    return false;
+                }
             }
         }
         return true;
@@ -1172,7 +1193,10 @@ namespace kera
     {
         auto& set = resources.composite_descriptor_set;
         set = m_renderer.createDescriptorSet(m_composite_pipeline);
-        if (!set.isValid()) return false;
+        if (!set.isValid())
+        {
+            return false;
+        }
 
         auto writer = m_renderer.updateDescriptors(set);
         bindSceneColor(writer, resources.scene, m_scene_sampler);
@@ -1183,7 +1207,10 @@ namespace kera
     {
         auto& set = resources.shadow_preview_descriptor_set;
         set = m_renderer.createDescriptorSet(m_shadow_preview_pipeline);
-        if (!set.isValid()) return false;
+        if (!set.isValid())
+        {
+            return false;
+        }
 
         auto writer = m_renderer.updateDescriptors(set);
         bindShadowPreview(writer, resources.shadow, m_shadow_inset_sampler);
@@ -1194,7 +1221,10 @@ namespace kera
     {
         auto& set = resources.shadow_inset_descriptor_set;
         set = m_renderer.createDescriptorSet(m_shadow_inset_pipeline);
-        if (!set.isValid()) return false;
+        if (!set.isValid())
+        {
+            return false;
+        }
 
         auto writer = m_renderer.updateDescriptors(set);
         bindSceneColor(writer, resources.scene, m_scene_sampler);
@@ -1206,7 +1236,10 @@ namespace kera
     {
         auto& set = resources.msaa_comparison_descriptor_set;
         set = m_renderer.createDescriptorSet(m_msaa_comparison_pipeline);
-        if (!set.isValid()) return false;
+        if (!set.isValid())
+        {
+            return false;
+        }
 
         auto writer = m_renderer.updateDescriptors(set);
         bindSceneColor(writer, resources.scene, m_shadow_inset_sampler);
@@ -1219,7 +1252,10 @@ namespace kera
     {
         auto& set = resources.shadow_comparison_descriptor_set;
         set = m_renderer.createDescriptorSet(m_shadow_comparison_pipeline);
-        if (!set.isValid()) return false;
+        if (!set.isValid())
+        {
+            return false;
+        }
 
         auto writer = m_renderer.updateDescriptors(set);
         bindSceneColor(writer, resources.scene, m_scene_sampler);

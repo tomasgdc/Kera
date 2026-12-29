@@ -62,10 +62,10 @@ namespace kera::helmet
 
     inline void setLighting(auto& uniforms, uint32_t debug_view)
     {
-        constexpr float gamma = 2.2f;
+        constexpr float kGamma = 2.2f;
         uniforms.light_direction_ambient = glm::vec4(glm::normalize(glm::vec3(-0.42f, -0.72f, -0.48f)), 0.08f);
         uniforms.alpha_mode_cutoff_reflection_exposure.z = 1.22f;  // Reflection strength
         uniforms.alpha_mode_cutoff_reflection_exposure.w = 0.86f;  // Exposure
-        uniforms.debug_view_gamma = glm::vec4(static_cast<float>(debug_view), gamma, 1.0f / gamma, 0.0f);
+        uniforms.debug_view_gamma = glm::vec4(static_cast<float>(debug_view), kGamma, 1.0f / kGamma, 0.0f);
     }
 }  // namespace kera::helmet

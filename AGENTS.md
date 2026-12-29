@@ -1,3 +1,8 @@
+<!--
+Copyright 2026 Tomas Mikalauskas
+SPDX-License-Identifier: Apache-2.0
+-->
+
 # Kera coding conventions
 
 Keep changes focused. Leave unrelated code alone.

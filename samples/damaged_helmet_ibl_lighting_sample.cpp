@@ -202,7 +202,10 @@ namespace kera
         const auto& indices = fullscreenTriangleIndices();
         m_fullscreen_vertex_buffer =
             m_renderer.createVertexBuffer(vertices, stringView("DamagedHelmet Fullscreen Vertex Buffer"));
-        if (!m_fullscreen_vertex_buffer.isValid()) return false;
+        if (!m_fullscreen_vertex_buffer.isValid())
+        {
+            return false;
+        }
         m_fullscreen_index_buffer =
             m_renderer.createIndexBuffer(indices, stringView("DamagedHelmet Fullscreen Index Buffer"));
         return m_fullscreen_index_buffer.isValid();

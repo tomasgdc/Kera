@@ -68,18 +68,21 @@ namespace kera
         if (!createShaderProgram())
         {
             sampleLogError("Failed to create Instanced Triangle shader program");
+            cleanup();
             return;
         }
 
         if (!createGeometry())
         {
             sampleLogError("Failed to create Instanced Triangle geometry");
+            cleanup();
             return;
         }
 
         if (!createPipeline())
         {
             sampleLogError("Failed to create Instanced Triangle pipeline");
+            cleanup();
             return;
         }
 
@@ -131,7 +134,10 @@ namespace kera
         }
 
         m_instance_buffer = m_renderer.createVertexBuffer(instance_data).handle;
-        if (!m_instance_buffer.isValid()) return false;
+        if (!m_instance_buffer.isValid())
+        {
+            return false;
+        }
         m_uniform_buffer = m_renderer.createUniformBuffer<Uniforms>();
 
         return m_uniform_buffer.isValid();
@@ -165,6 +171,11 @@ namespace kera
     bool InstancedTriangleSample::createUniformSets()
     {
         const auto ring_info = m_renderer.getUniformRingBufferInfo(m_uniform_buffer.handle);
+        if (ring_info.slot_count == 0)
+        {
+            sampleLogError("Instanced Triangle uniform buffer has no slots.");
+            return false;
+        }
 
         m_uniform_descriptor_sets.clear();
         m_uniform_descriptor_sets.reserve(ring_info.slot_count);
@@ -177,15 +188,15 @@ namespace kera
                 return false;
             }
 
-            m_uniform_descriptor_sets.push_back(descriptor_set);
-
             auto writer = m_renderer.updateDescriptors(descriptor_set);
             writer.uniformSlot(instancedTriangleShader::kGlobalParams, m_uniform_buffer, slot);
 
             if (!checkDescriptorUpdate(writer))
             {
+                m_renderer.destroyDescriptorSet(descriptor_set);
                 return false;
             }
+            m_uniform_descriptor_sets.push_back(descriptor_set);
         }
 
         return true;
@@ -193,6 +204,11 @@ namespace kera
 
     void InstancedTriangleSample::update(float delta_time)
     {
+        if (!m_instance_buffer.isValid())
+        {
+            return;
+        }
+
         m_rotation_angle += delta_time * 45.0f;
         if (m_rotation_angle >= 360.0f)
         {

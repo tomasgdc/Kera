@@ -204,10 +204,16 @@ namespace kera
         const std::vector<uint16_t> indices = {0, 1, 2};
 
         m_vertex_buffer = m_renderer.createVertexBuffer(vertices).handle;
-        if (!m_vertex_buffer.isValid()) return false;
+        if (!m_vertex_buffer.isValid())
+        {
+            return false;
+        }
         m_index_buffer = m_renderer.createIndexBuffer(indices);
 
-        if (!m_index_buffer.isValid()) return false;
+        if (!m_index_buffer.isValid())
+        {
+            return false;
+        }
 
         m_instance_count = 120;
 
@@ -226,10 +232,16 @@ namespace kera
         const auto& fullscreen_indices = fullscreenTriangleIndices();
         m_fullscreen_vertex_buffer = m_renderer.createVertexBuffer(fullscreen_vertices);
 
-        if (!m_fullscreen_vertex_buffer.isValid()) return false;
+        if (!m_fullscreen_vertex_buffer.isValid())
+        {
+            return false;
+        }
         m_fullscreen_index_buffer = m_renderer.createIndexBuffer(fullscreen_indices);
 
-        if (!m_fullscreen_index_buffer.isValid()) return false;
+        if (!m_fullscreen_index_buffer.isValid())
+        {
+            return false;
+        }
 
         m_geometry_uniform_buffer = m_renderer.createBuffer({
             .size = sizeof(GeometryUniforms),
