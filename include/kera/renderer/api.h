@@ -572,6 +572,60 @@ namespace kera
         KeraStringView debug_name{};
     };
 
+    class AttachmentColorFormats
+    {
+    public:
+        constexpr AttachmentColorFormats() noexcept = default;
+
+        template <typename... Formats>
+        constexpr AttachmentColorFormats(ETextureFormat first, Formats... rest) noexcept : m_count(1 + sizeof...(rest))
+        {
+            const ETextureFormat formats[]{first, rest...};
+            // Keep an oversized count for checked creation; never submit a truncated signature.
+            if (m_count <= KERA_RENDERER_ATTACHMENTS_MAX_COLOR_ATTACHMENTS)
+            {
+                size_t index = 0;
+                for (auto format : formats)
+                {
+                    m_formats[index++] = static_cast<KeraTextureFormat>(format);
+                }
+            }
+        }
+
+    private:
+        friend class Renderer;
+        KeraTextureFormat m_formats[KERA_RENDERER_ATTACHMENTS_MAX_COLOR_ATTACHMENTS]{};
+        size_t m_count{};
+    };
+
+    class AttachmentDepthFormat
+    {
+    public:
+        constexpr AttachmentDepthFormat() noexcept = default;
+        constexpr AttachmentDepthFormat(ETextureFormat format) noexcept : m_format(format), m_present(true) {}
+
+    private:
+        friend class Renderer;
+        ETextureFormat m_format = ETextureFormat::DEPTH32;
+        bool m_present = false;
+    };
+
+    struct AttachmentPipelineCreateDesc
+    {
+        KeraShaderProgramHandle shader_program{};
+        VertexInputLayout vertex_input{};
+        AttachmentColorFormats color_formats{};
+        AttachmentDepthFormat depth_format{};
+        KeraAttachmentSampleCount sample_count = KERA_ATTACHMENT_SAMPLE_COUNT_1;
+        EPrimitiveTopologyKind topology = EPrimitiveTopologyKind::TRIANGLE_LIST;
+        ECullModeKind cull_mode = ECullModeKind::BACK;
+        EFrontFaceKind front_face = EFrontFaceKind::CLOCKWISE;
+        EBlendModeKind blend_mode = EBlendModeKind::OPAQUE;
+        bool depth_test = false;
+        bool depth_write = false;
+        KeraStringView debug_name{};
+    };
+
     class Frame;
     class RenderPassRecording;
     class DescriptorSetWriter;
@@ -1113,6 +1167,70 @@ namespace kera
             return m_api->create_attachment_texture(m_renderer, &desc, error);
         }
 
+        Result<KeraGraphicsPipelineHandle> createAttachmentPipeline(const AttachmentPipelineCreateDesc& desc)
+        {
+            using Output = Result<KeraGraphicsPipelineHandle>;
+            if (!isValid())
+            {
+                return Output::failure(ErrorCode::INVALID_STATE, "Renderer is not initialized.");
+            }
+
+            if (!desc.shader_program.isValid())
+            {
+                return Output::failure(ErrorCode::INVALID_HANDLE, "Pipeline requires a valid shader program.");
+            }
+
+            if (!desc.vertex_input)
+            {
+                const auto message = desc.vertex_input.validationReport().issues[0].message;
+                return Output::failure(Error(ErrorCode::VERTEX_LAYOUT_MISMATCH, message.data, message.size));
+            }
+
+            const auto& colors = desc.color_formats;
+            if (colors.m_count > KERA_RENDERER_ATTACHMENTS_MAX_COLOR_ATTACHMENTS)
+            {
+                return Output::failure(ErrorCode::VALIDATION_FAILED, "Too many pipeline color attachments.");
+            }
+
+            if (!desc.depth_format.m_present && (desc.depth_test || desc.depth_write))
+            {
+                return Output::failure(ErrorCode::VALIDATION_FAILED,
+                                       "Depth testing or writing requires a depth format.");
+            }
+
+            const KeraAttachmentGraphicsPipelineDesc abi_desc{
+                .struct_size = sizeof(KeraAttachmentGraphicsPipelineDesc),
+                .shader_program = desc.shader_program,
+                .vertex_input = desc.vertex_input.view(),
+                .color_formats = colors.m_count ? colors.m_formats : nullptr,
+                .color_format_count = static_cast<uint32_t>(colors.m_count),
+                .depth_format = static_cast<KeraTextureFormat>(desc.depth_format.m_format),
+                .has_depth_attachment = static_cast<uint8_t>(desc.depth_format.m_present),
+                .sample_count = desc.sample_count,
+                .topology = static_cast<KeraPrimitiveTopologyKind>(desc.topology),
+                .cull_mode = static_cast<KeraCullModeKind>(desc.cull_mode),
+                .front_face = static_cast<KeraFrontFaceKind>(desc.front_face),
+                .blend_mode = static_cast<KeraBlendModeKind>(desc.blend_mode),
+                .depth_test = static_cast<uint8_t>(desc.depth_test),
+                .depth_write = static_cast<uint8_t>(desc.depth_write),
+                .debug_name = desc.debug_name,
+            };
+
+            KeraAttachmentError error{};
+            auto pipeline = createAttachmentGraphicsPipeline(abi_desc, &error);
+            if (pipeline.isValid())
+            {
+                return Output::success(pipeline);
+            }
+
+            const auto code = attachmentErrorCode(error.code);
+            if (!error.message.data || !error.message.size)
+            {
+                return Output::failure(code, "Attachment pipeline creation failed.");
+            }
+            return Output::failure(Error(code, error.message.data, error.message.size));
+        }
+
         KeraGraphicsPipelineHandle createAttachmentGraphicsPipeline(const KeraAttachmentGraphicsPipelineDesc& desc,
                                                                     KeraAttachmentError* error = nullptr) noexcept
         {
@@ -1464,6 +1582,29 @@ namespace kera
                 static_cast<uint8_t>(desc.depth_write ? 1 : 0),
                 desc.debug_name,
             };
+        }
+
+        static ErrorCode attachmentErrorCode(KeraAttachmentErrorCode code) noexcept
+        {
+            switch (code)
+            {
+                case KERA_ATTACHMENT_ERROR_INVALID_HANDLE:
+                    return ErrorCode::INVALID_HANDLE;
+                case KERA_ATTACHMENT_ERROR_INVALID_STATE:
+                    return ErrorCode::INVALID_STATE;
+                case KERA_ATTACHMENT_ERROR_UNSUPPORTED:
+                    return ErrorCode::UNSUPPORTED;
+                case KERA_ATTACHMENT_ERROR_OUT_OF_MEMORY:
+                    return ErrorCode::OUT_OF_MEMORY;
+                case KERA_ATTACHMENT_ERROR_VALIDATION_FAILED:
+                    return ErrorCode::VALIDATION_FAILED;
+                case KERA_ATTACHMENT_ERROR_RESOURCE_IN_USE:
+                    return ErrorCode::RESOURCE_IN_USE;
+                case KERA_ATTACHMENT_ERROR_NONE:
+                case KERA_ATTACHMENT_ERROR_BACKEND_FAILURE:
+                default:
+                    return ErrorCode::BACKEND_FAILURE;
+            }
         }
 
         static void setAttachmentUnavailableError(KeraAttachmentError* error) noexcept
