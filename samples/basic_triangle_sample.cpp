@@ -122,14 +122,12 @@ namespace kera
             return;
         }
 
-        context.renderToBackbuffer(getClearColor(),
-                                   [this](FrameHandle frame)
-                                   {
-                                       m_renderer.bindPipeline(frame, m_pipeline);
-                                       m_renderer.bindVertexBuffer(frame, 0, m_vertex_buffer);
-                                       m_renderer.bindIndexBuffer(frame, m_index_buffer);
-                                       m_renderer.drawIndexed(frame, m_index_buffer.count);
-                                   });
+        context.recordBackbuffer(getClearColor(),
+                                 [this](RenderPassRecording& pass)
+                                 {
+                                     pass.bindPipeline(m_pipeline);
+                                     pass.draw(IndexedMesh{m_vertex_buffer, m_index_buffer});
+                                 });
     }
 
     void BasicTriangleSample::cleanup()

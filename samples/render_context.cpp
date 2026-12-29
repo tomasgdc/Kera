@@ -8,10 +8,16 @@
 namespace kera
 {
 
-    RenderContext::RenderContext(Renderer& renderer, FrameHandle frame) : m_renderer(renderer), m_frame(frame) {}
+    RenderContext::RenderContext(Renderer& renderer, Frame frame) : m_renderer(renderer), m_frame(frame) {}
 
     void RenderContext::renderToBackbuffer(const ClearColorValue& clear_color,
                                            const std::function<void(FrameHandle)>& draw)
+    {
+        recordBackbuffer(clear_color, [&](RenderPassRecording&) { draw(m_frame); });
+    }
+
+    void RenderContext::recordBackbuffer(const ClearColorValue& clear_color,
+                                         const std::function<void(RenderPassRecording&)>& draw)
     {
         if (m_rendered_backbuffer)
         {
@@ -19,11 +25,16 @@ namespace kera
             return;
         }
 
-        m_rendered_backbuffer = true;
-        m_renderer.beginRenderPass(m_frame, {.clear_color = clear_color, .clear_depth = 1.0f});
-        draw(m_frame);
-        m_renderer.renderUi(m_frame);
-        m_renderer.endRenderPass(m_frame);
+        auto pass = m_frame.beginRenderPass({.clear_color = clear_color, .clear_depth = 1.0f});
+        if (pass)
+        {
+            m_rendered_backbuffer = true;
+            draw(pass);
+            if (pass)
+            {
+                m_renderer.renderUi(m_frame);
+            }
+        }
     }
 
     void RenderContext::renderToTexture(RenderTargetHandle target, const ClearColorValue& clear_color,
@@ -35,9 +46,8 @@ namespace kera
             return;
         }
 
-        m_renderer.beginRenderPass(m_frame, target, {.clear_color = clear_color, .clear_depth = 1.0f});
-        draw(m_frame);
-        m_renderer.endRenderPass(m_frame);
+        m_frame.renderPass(target, {.clear_color = clear_color, .clear_depth = 1.0f},
+                           [&](RenderPassRecording&) { draw(m_frame); });
     }
 
 }  // namespace kera

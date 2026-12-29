@@ -13,7 +13,7 @@ namespace kera
     class RenderContext
     {
     public:
-        RenderContext(Renderer& renderer, FrameHandle frame);
+        RenderContext(Renderer& renderer, Frame frame);
 
         Renderer& renderer() const
         {
@@ -28,13 +28,15 @@ namespace kera
             return m_rendered_backbuffer;
         }
 
+        void recordBackbuffer(const ClearColorValue& clear_color,
+                              const std::function<void(RenderPassRecording&)>& draw);
         void renderToBackbuffer(const ClearColorValue& clear_color, const std::function<void(FrameHandle)>& draw);
         void renderToTexture(RenderTargetHandle target, const ClearColorValue& clear_color,
                              const std::function<void(FrameHandle)>& draw);
 
     private:
         Renderer& m_renderer;
-        FrameHandle m_frame;
+        Frame m_frame;
         bool m_rendered_backbuffer = false;
     };
 
