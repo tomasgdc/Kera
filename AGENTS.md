@@ -7,26 +7,35 @@ SPDX-License-Identifier: Apache-2.0
 
 Keep changes focused. Leave unrelated code alone.
 
-**Developers should be able to follow the rendering process without knowing
-how shaders store data.** Write samples that teach by example.
+## Readability
 
-## Structure and readability
-
-- Show the main steps first. Group declarations and definitions by responsibility.
-  Keep them in the same order in headers and source files where practical.
-- Name functions after their purpose. Prefer `setCameraAndLighting` and
-  `setSurfaceMaterial` to a catch-all `makeSceneUniforms`.
-- Use named functions for loops, branching and reusable logic. Keep lambdas
-  short and local. Delegate complex render callbacks to named draw functions.
-- Write one operation per statement. Name complex conditions. Avoid nested
-  ternaries, long Boolean chains and nested calls with side effects.
+- Show the main steps first, in execution order. Group declarations and
+  definitions by responsibility, in the same order where practical.
+- Name functions for what they do. Keep lambdas short and local; give substantial
+  logic a named function.
+- **Write one operation per statement throughout the codebase.** Do not chain
+  calls that perform work with `&&` or `||` in conditions or return expressions.
+  Check dependent steps separately and return early on failure. Name complex
+  conditions rather than nesting ternaries or Boolean expressions.
 - Explain why a decision matters, not what the next line does.
+
+Keep each command on its own line. For example:
+
+```cpp
+pass.bindPipeline(pipeline);
+pass.bindDescriptorSet(set);
+pass.draw(IndexedMesh{vertex_buffer, index_buffer});
+```
+
+If a later command depends on an earlier one succeeding, check the earlier
+command before continuing. Use `&=` only for independent checks that should
+all run, such as loading two shaders to report both errors.
 
 ## C++ style
 
 Use C++20. Follow [.clang-format](.clang-format) and [.clang-tidy](.clang-tidy).
 Use four spaces, no tabs, Allman braces and a 120-column limit. Always use
-braces for control flow, even for a single statement.
+braces for control flow.
 
 | Construct | Naming convention |
 | --- | --- |
@@ -39,62 +48,36 @@ braces for control flow, even for a single statement.
 | Mutable globals | `g_lowerCamelCase` |
 | Macros | `UPPER_CASE` |
 
-Prefer `enum class`. Handle unexpected values explicitly in the `default` case
-of a `switch`. Use brace initialisation and designated initialisers for descriptors.
-Use `const` for values that do not change and `auto` when the type is clear.
+Prefer `enum class` and handle unexpected switch values explicitly in
+`default`. Use brace initialisation and designated initialisers for
+descriptors. Use `const` for values that do not change and `auto` when the type
+is clear.
 
 ## Ownership and errors
 
-- Use RAII when an owning type exists. Copying a handle neither duplicates the
-  resource nor transfers ownership. Destroy resources through the renderer
-  that created them.
+- Use RAII when an owning type exists. Copying a handle does not duplicate the
+  resource or transfer ownership. Destroy resources through the renderer that
+  created them.
 - Check `Result<T>` before accessing its value. Preserve diagnostic messages.
-- If a step fails, close open scopes, release resources acquired by the failed
-  operation and return before running dependent steps.
-
-```cpp
-if (!renderShadowMaps(frame))
-{
-    return false;
-}
-
-return renderMainScene(frame);
-```
-
-Use `&=` only for independent calls that should all run. Unlike `&&`, it does
-not short-circuit, so both shader loads can report errors in the same run.
-
-```cpp
-bool ok = true;
-ok &= loadSceneShader();
-ok &= loadShadowShader();
-return ok;
-```
+- On failure, close open scopes and release resources acquired by the failed
+  operation. When replacing working resources, build the replacement before
+  discarding the old one.
 
 ## Rendering samples
 
+A developer should be able to follow a sample without knowing how its shaders
+store data.
+
 - Use only public Kera APIs. Do not include private headers or bypass the renderer.
-- Keep pass order, attachments, sample counts and resource choices visible.
-  Explain dependencies such as why a later pass needs stored depth.
+- Make pass order, attachments and sample counts visible. Explain dependencies,
+  such as why a later pass needs stored depth.
 - Compute shared camera and lighting data once per frame. Set transforms and
-  materials per draw. Read material properties from the source material.
-- Separate animation from GPU data packing. Keep channel assignments, padding
-  and conversions near the shader contract. Share helpers only when the
-  contracts match.
-- Check the descriptor set handle before writing. Bind one resource per line,
-  then validate the writer once. Do not nest bindings inside the check.
-
-```cpp
-auto writer = m_renderer.updateDescriptors(descriptor_set);
-writer.uniformSlot(shader::kHelmetParams, m_uniform_buffer, slot);
-writer.sampledImage(shader::kSkyboxTexture, m_ibl_environment.skybox_texture);
-writer.sampler(shader::kSkyboxSampler, m_ibl_environment.sampler);
-
-if (!checkDescriptorUpdate(writer))
-{
-    return false;
-}
-```
+  material properties per draw, using the source material.
+- Keep animation separate from GPU data packing. Document channel assignments,
+  padding and conversions next to the shader contract. Share helpers only when
+  the contracts match.
+- Check the descriptor set handle before writing. Bind one resource per
+  statement, then validate the writer once.
 
 ## Public APIs and the C ABI
 
@@ -103,37 +86,33 @@ Follow the [renderer ABI policy](docs/RENDERER_ABI.md). Keep the C contract in
 [api.h](include/kera/renderer/api.h) when the existing ABI supports the operation.
 
 - Keep installed headers, including C++ wrappers, free of STL types, smart
-  pointers and virtual renderer interfaces. [Policy tests](tests/repo_policy_tests.cpp)
-  scan comments too. Internal C++ code may use the STL.
-- Keep C headers valid in both C and C++. Guard C++ helpers and `extern "C"`
-  blocks with `#ifdef __cplusplus`. Use `KERA_API` for exports and `(void)` for
-  C functions without parameters. Never let exceptions cross the C boundary.
-- Use `Kera` types, `kera` exports, `KERA_` constants and `snake_case` fields and
-  callbacks. Use plain C structs and enums, fixed-width integers, opaque
+  pointers and virtual renderer interfaces. The [policy tests](tests/repo_policy_tests.cpp)
+  also scan comments. Internal C++ code may use the STL.
+- Keep C headers valid in C and C++. Guard C++ helpers and `extern "C"` with
+  `#ifdef __cplusplus`. Use `KERA_API` for exports and `(void)` for C functions
+  without parameters. Do not let exceptions cross the C boundary.
+- Use `Kera` types, `kera` exports, `KERA_` constants and `snake_case` fields
+  and callbacks. Use plain C structs and enums, fixed-width integers, opaque
   handles, Kera views or pointer/count pairs.
 - Preserve field order, widths, alignment, enum values and callback signatures.
-  Only append members to `KeraRendererApiV1`. Incompatible changes require a new
-  ABI version.
+  Only append members to `KeraRendererApiV1`. Incompatible changes require a
+  new ABI version.
 - Check the table pointer and `abi_version`. Use
   `KERA_RENDERER_API_HAS_MEMBER(api, member)` before calling optional functions.
   Preserve fallbacks for older runtimes.
-- Set `struct_size` to the descriptor size in bytes where applicable. Keep
-  borrowed inputs alive until the call returns. Copy borrowed diagnostics
-  before another call invalidates them. Map error enums explicitly by meaning,
-  not by numeric value.
-
-### Doxygen
+- Set `struct_size` in bytes where applicable. Keep borrowed inputs alive until
+  the call returns. Copy borrowed diagnostics before another call invalidates
+  them. Map error enums by meaning, not by numeric value.
 
 Document new or changed public types, functions and non-obvious fields with
-`///` on the declaration. Describe the purpose, ownership, lifetimes, defaults
-and preconditions as appropriate. Use `@param` for units and constraints,
-`@return` for success and failure, and `@note` or `@warning` for limitations.
-Use `//` for implementation details. Update the guides when behaviour changes.
+Doxygen (`///`) on the declaration. Explain ownership, lifetimes, defaults and
+preconditions where relevant. Use `@param` for units and constraints,
+`@return` for outcomes, and `@note` or `@warning` for limitations. Use `//`
+for implementation details. Update the guides when behaviour changes.
 
 ## Verification
 
-For C and C++ changes, run these commands from the repository root in PowerShell.
-Fix issues introduced by your changes rather than disabling checks.
+For C and C++ changes, run these commands from the repository root in PowerShell:
 
 ```powershell
 .\run-clang-format.ps1
@@ -146,16 +125,14 @@ ctest --test-dir build/windows-debug -C Debug --output-on-failure
   `KERA_STRUCT` registrations and exits with code 1 if it changes files.
   Review the diff and rerun it. Use `clang-format -i <file>` for focused edits.
   Both scripts skip untracked files, so check new files separately.
-- **Static analysis:** `--local` configures Ninja. To reuse a compilation database,
-  run `.\run-clang-tidy.ps1 --build-dir=build/clang-tidy` or
+- **Static analysis:** `--local` configures Ninja. Reuse its compilation database
+  with `.\run-clang-tidy.ps1 --build-dir=build/clang-tidy` or run
   `clang-tidy <file.cpp> -p build/clang-tidy` for one translation unit.
 - **Public API or ABI:** Test success and failure, including missing callbacks.
-  Add `-R "repo_policy_abi|renderer_public_api|repo_policy_sample_api"` to the
-  CTest command for focused checks.
-- **Rendering:** Set `$env:KERA_RUN_GPU_SMOKE = "1"` before running CTest on a
-  Vulkan-capable machine. Filter by the affected sample when iterating, for
-  example with `-R "multi_pass|attachment"`.
+  For focused checks, add `-R "repo_policy_abi|renderer_public_api|repo_policy_sample_api"` to CTest.
+- **Rendering:** On a Vulkan-capable machine, set `$env:KERA_RUN_GPU_SMOKE = "1"`
+  before running CTest. To iterate on affected samples, filter with a pattern
+  such as `-R "multi_pass|attachment"`.
 
-Before finishing, review the diff and run `git diff --check`. Can a new developer
-follow the draw order and error handling? Are ownership and compatibility clear?
-Report passed, failed and skipped checks. Explain any verification gaps.
+Review the diff and run `git diff --check`. Fix issues introduced by the change
+rather than disabling checks. Report what passed, failed or was skipped.
