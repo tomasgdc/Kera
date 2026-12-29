@@ -4,6 +4,7 @@
 #pragma once
 
 #include "kera/renderer/abi.h"
+#include "kera/result.h"
 #include "kera/struct_layout.h"
 
 #include <string.h>
@@ -750,10 +751,59 @@ namespace kera
             return {*this, stringView(path)};
         }
 
-        KeraShaderProgramHandle loadShader(const char* path, const char* vertex = nullptr,
-                                           const char* fragment = nullptr, const char* debug_name = nullptr) noexcept
+        Result<KeraShaderProgramHandle> loadShader(const char* path, const char* vertex = nullptr,
+                                                   const char* fragment = nullptr, const char* debug_name = nullptr)
         {
-            return shaderFile(path).graphics(vertex, fragment, debug_name);
+            using Output = Result<KeraShaderProgramHandle>;
+            if (!isValid())
+            {
+                return Output::failure(ErrorCode::INVALID_STATE, "Renderer is not initialized.");
+            }
+
+            if (!path || !*path)
+            {
+                return Output::failure(ErrorCode::INVALID_ARGUMENT, "Shader path is empty.");
+            }
+
+            auto program = shaderFile(path).graphics(vertex, fragment, debug_name);
+            if (!program.isValid())
+            {
+                char message[512] = "Failed to load or compile shader: ";
+                const size_t offset = strlen(message);
+                const size_t available = sizeof(message) - offset - 1;
+                const size_t length = strlen(path);
+                memcpy(message + offset, path, length < available ? length : available);
+                return Output::failure(ErrorCode::SHADER_COMPILATION_FAILED, message);
+            }
+            return Output::success(program);
+        }
+
+        Result<KeraGraphicsPipelineHandle> createPipeline(const GraphicsPipelineCreateDesc& desc)
+        {
+            using Output = Result<KeraGraphicsPipelineHandle>;
+            if (!isValid())
+            {
+                return Output::failure(ErrorCode::INVALID_STATE, "Renderer is not initialized.");
+            }
+
+            if (!desc.shader_program.isValid())
+            {
+                return Output::failure(ErrorCode::INVALID_HANDLE, "Pipeline requires a valid shader program.");
+            }
+
+            const auto report = validateVertexInputLayout(desc.shader_program, desc.vertex_input);
+            if (report.issue_count)
+            {
+                const auto message = report.issues[0].message;
+                return Output::failure(Error(ErrorCode::VERTEX_LAYOUT_MISMATCH, message.data, message.size));
+            }
+
+            auto pipeline = createGraphicsPipeline(desc);
+            if (!pipeline.isValid())
+            {
+                return Output::failure(ErrorCode::BACKEND_FAILURE, "Failed to create graphics pipeline.");
+            }
+            return Output::success(pipeline);
         }
 
         KeraShaderProgramHandle createGraphicsShaderProgram(const GraphicsShaderProgramDesc& desc) noexcept

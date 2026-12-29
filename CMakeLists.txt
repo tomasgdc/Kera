@@ -269,6 +269,7 @@ set(KERA_RENDERER_INTERNAL_HEADERS
 set(KERA_PUBLIC_API_HEADERS
     include/kera/shader_type_traits.h
     include/kera/kera.h
+    include/kera/result.h
     include/kera/struct_layout.h
     include/kera/renderer/api.h
     include/kera/renderer/abi.h
@@ -298,6 +299,7 @@ set(KERA_UTILITIES_HEADERS
 set(KERA_COMMON_HEADERS
     include/kera/shader_type_traits.h
     include/kera/kera.h
+    include/kera/result.h
     include/kera/struct_layout.h
     include/kera/types.h
 )
@@ -428,6 +430,7 @@ install(TARGETS kera
 
 install(FILES include/kera/kera.h
     include/kera/shader_type_traits.h
+    include/kera/result.h
     include/kera/struct_layout.h
     DESTINATION include/kera
 )
