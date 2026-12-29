@@ -208,15 +208,18 @@ slot 0, which matches `vertexLayout<Vertex>()`.
 ```cpp
 if (auto frame = renderer.beginFrame())
 {
-    auto pass = frame.beginRenderPass({
+    const KeraRenderPassDesc clear{
         .clear_color = {0.02f, 0.02f, 0.03f, 1.0f},
         .clear_depth = 1.0f,
+    };
+
+    frame.renderPass(clear, [&](auto& pass)
+    {
+        pass.bindPipeline(pipeline);
+        pass.bindVertexBuffer(mesh);
+        pass.bindIndexBuffer(triangles);
+        pass.drawIndexed(triangles.count);
     });
-    pass.bindPipeline(pipeline);
-    pass.bindVertexBuffer(mesh);
-    pass.bindIndexBuffer(triangles);
-    pass.drawIndexed(triangles.count);
-    pass.end();
 
     if (!frame.submit())
     {
@@ -226,7 +229,7 @@ if (auto frame = renderer.beginFrame())
 ```
 
 To render to an offscreen target first, insert the following code inside the
-`if` block, before `frame.beginRenderPass()`:
+`if` block, before the backbuffer callback:
 
 ```cpp
 frame.renderPass(target, [&](auto& pass) {
@@ -237,19 +240,18 @@ frame.renderPass(target, [&](auto& pass) {
 ```
 
 Omit `target` to render to the backbuffer. The default clear depth is 1.
-The callback receives a reference to the pass. When the callback returns,
-Kera ends the pass unless you already called `pass.end()`.
+The pass reference is valid only during the callback. Kera ends the pass
+when the callback returns, including on early returns.
 
 - **Starting a pass:** Passes cannot overlap. If a pass is already open or
-  the frame or target is invalid, `beginRenderPass()` returns an inactive
-  pass. In the same circumstances, `renderPass()` skips the callback and
+  the frame or target is invalid, `renderPass()` skips the callback and
   returns `false`.
 - **Recording commands:** A `true` result from `renderPass()` means the
   callback ran. Check individual command results to detect invalid calls,
   such as drawing without first binding a pipeline and an index buffer.
   These results do not indicate whether the GPU completed the work.
 - **Submitting a frame:** Call `frame.submit()` explicitly. If a pass is
-  still open, submission returns `false`. End the pass and try again.
+  still open, submission returns `false`. Submit after the callback returns.
   Once the backend receives the submission, all copies of the frame become
   invalid, even if submission fails.
 
@@ -431,12 +433,12 @@ for (auto& set : sets)
 }
 ```
 
-**Every frame**, replace the commands between `beginRenderPass` and
-`endRenderPass` with the following. Start with an identity camera. Use the
+**Every frame**, replace the body of the backbuffer callback with the
+following code. Start with an identity camera. Use the
 same frame for upload and binding so the shader reads the slot just written.
 Inside the pass, bind the mesh and the transform buffer (`transforms`).
 Draw one instance per uploaded transform. If the update fails, skip the draw
-but still end the pass and frame.
+but still submit the frame after the callback returns.
 
 ```cpp
 const Camera uniforms{glm::mat4(1.0f), glm::mat4(1.0f)};
@@ -449,13 +451,13 @@ if (slot < slotCount && renderer.uploadUniformBuffer(camera, frame, uniforms))
 
     if (writer)
     {
-        renderer.bindPipeline(frame, pipeline);
-        renderer.bindVertexBuffer(frame, 0, mesh);
-        renderer.bindVertexBuffer(frame, 1, transforms);
-        renderer.bindIndexBuffer(frame, triangles);
-        renderer.bindDescriptorSet(frame, pipeline, sets[slot]);
+        pass.bindPipeline(pipeline);
+        pass.bindVertexBuffer(mesh);
+        pass.bindVertexBuffer(transforms, 1);
+        pass.bindIndexBuffer(triangles);
+        pass.bindDescriptorSet(sets[slot]);
 
-        renderer.drawIndexed(frame, triangles.count, transforms.count);
+        pass.drawIndexed(triangles.count, transforms.count);
     }
     else
     {
