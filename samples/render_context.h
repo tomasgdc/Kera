@@ -13,7 +13,7 @@ namespace kera
     class RenderContext
     {
     public:
-        RenderContext(Renderer& renderer, FrameHandle frame);
+        RenderContext(Renderer& renderer, Frame frame);
 
         Renderer& renderer() const
         {
@@ -28,13 +28,18 @@ namespace kera
             return m_rendered_backbuffer;
         }
 
-        void renderToBackbuffer(const ClearColorValue& clear_color, const std::function<void(FrameHandle)>& draw);
-        void renderToTexture(RenderTargetHandle target, const ClearColorValue& clear_color,
-                             const std::function<void(FrameHandle)>& draw);
+        /// Records the single backbuffer pass for this frame.
+        /// The context renders the UI overlay after @p draw returns and before the pass ends.
+        void recordBackbuffer(const ClearColorValue& clear_color,
+                              const std::function<void(RenderPassRecording&)>& draw);
+
+        /// Records an offscreen pass without drawing the UI overlay.
+        void recordTexture(RenderTargetHandle target, const ClearColorValue& clear_color,
+                           const std::function<void(RenderPassRecording&)>& draw);
 
     private:
         Renderer& m_renderer;
-        FrameHandle m_frame;
+        Frame m_frame;
         bool m_rendered_backbuffer = false;
     };
 

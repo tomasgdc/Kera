@@ -197,9 +197,9 @@ namespace kera
             return;
         }
 
-        context.renderToBackbuffer(
+        context.recordBackbuffer(
             getClearColor(),
-            [this](FrameHandle frame)
+            [this, frame = context.frame()](RenderPassRecording& pass)
             {
                 const float angle_radians = glm::radians(m_rotation_angle);
                 const float time_factor = std::sin(angle_radians * 0.5f) * 0.05f;
@@ -225,12 +225,12 @@ namespace kera
                     return;
                 }
 
-                m_renderer.bindPipeline(frame, m_pipeline);
-                m_renderer.bindVertexBuffer(frame, 0, m_vertex_buffer);
-                m_renderer.bindVertexBuffer(frame, 1, m_instance_buffer);
-                m_renderer.bindIndexBuffer(frame, m_index_buffer);
-                m_renderer.bindDescriptorSet(frame, m_pipeline, uniform_descriptor_set);
-                m_renderer.drawIndexed(frame, m_index_buffer.count, m_instance_count);
+                pass.bindPipeline(m_pipeline);
+                pass.bindVertexBuffer(m_vertex_buffer);
+                pass.bindVertexBuffer(m_instance_buffer, 1);
+                pass.bindIndexBuffer(m_index_buffer);
+                pass.bindDescriptorSet(uniform_descriptor_set);
+                pass.drawIndexed(m_index_buffer.count, m_instance_count);
             });
     }
 

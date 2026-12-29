@@ -476,7 +476,7 @@ namespace kera
                 m_renderer->endUi();
             }
 
-            FrameHandle frame = m_renderer->beginFrame();
+            auto frame = m_renderer->beginFrame();
             if (!frame.isValid())
             {
                 continue;
@@ -486,10 +486,10 @@ namespace kera
             active_sample.render(context);
             if (!context.hasRenderedBackbuffer())
             {
-                context.renderToBackbuffer(active_sample.getClearColor(), [](FrameHandle) {});
+                context.recordBackbuffer(active_sample.getClearColor(), [](RenderPassRecording&) {});
             }
 
-            if (!m_renderer->endFrame(frame))
+            if (!frame.submit())
             {
                 sampleLogError("Failed to end frame");
                 break;

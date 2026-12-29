@@ -435,9 +435,9 @@ namespace kera
             return;
         }
 
-        context.renderToTexture(
+        context.recordTexture(
             m_scene_render_target, getClearColor(),
-            [this](FrameHandle frame)
+            [this, frame = context.frame()](RenderPassRecording& pass)
             {
                 HelmetUniforms uniforms{};
                 const float aspect = m_render_extent.height == 0 ? 16.0f / 9.0f
@@ -495,30 +495,24 @@ namespace kera
                     return;
                 }
 
-                m_renderer.bindPipeline(frame, m_skybox_pipeline);
-                m_renderer.bindVertexBuffer(frame, 0, m_fullscreen_vertex_buffer);
-                m_renderer.bindIndexBuffer(frame, m_fullscreen_index_buffer);
-                m_renderer.bindDescriptorSet(frame, m_skybox_pipeline, m_skybox_descriptor_sets[uniform_buffer_slot]);
-                m_renderer.drawIndexed(frame, m_fullscreen_index_buffer.count);
+                pass.bindPipeline(m_skybox_pipeline);
+                pass.bindDescriptorSet(m_skybox_descriptor_sets[uniform_buffer_slot]);
+                pass.draw(IndexedMesh{m_fullscreen_vertex_buffer, m_fullscreen_index_buffer});
 
-                m_renderer.bindPipeline(frame, m_mesh_pipeline);
-                m_renderer.bindVertexBuffer(frame, 0, m_model.vertex_buffer);
-                m_renderer.bindIndexBuffer(frame, m_model.index_buffer,
-                                           static_cast<EIndexFormat>(m_model.index_format));
-                m_renderer.bindDescriptorSet(frame, m_mesh_pipeline, m_mesh_descriptor_sets[uniform_buffer_slot]);
-                m_renderer.drawIndexed(frame, m_model.index_count);
+                pass.bindPipeline(m_mesh_pipeline);
+                pass.bindVertexBuffer(m_model.vertex_buffer);
+                pass.bindIndexBuffer(m_model.index_buffer, static_cast<EIndexFormat>(m_model.index_format));
+                pass.bindDescriptorSet(m_mesh_descriptor_sets[uniform_buffer_slot]);
+                pass.drawIndexed(m_model.index_count);
             });
 
-        context.renderToBackbuffer(getClearColor(),
-                                   [this](FrameHandle frame)
-                                   {
-                                       m_renderer.bindPipeline(frame, m_display_pipeline);
-                                       m_renderer.bindVertexBuffer(frame, 0, m_fullscreen_vertex_buffer);
-                                       m_renderer.bindIndexBuffer(frame, m_fullscreen_index_buffer);
-                                       m_renderer.bindDescriptorSet(frame, m_display_pipeline,
-                                                                    m_display_descriptor_set);
-                                       m_renderer.drawIndexed(frame, m_fullscreen_index_buffer.count);
-                                   });
+        context.recordBackbuffer(getClearColor(),
+                                 [this](RenderPassRecording& pass)
+                                 {
+                                     pass.bindPipeline(m_display_pipeline);
+                                     pass.bindDescriptorSet(m_display_descriptor_set);
+                                     pass.draw(IndexedMesh{m_fullscreen_vertex_buffer, m_fullscreen_index_buffer});
+                                 });
     }
 
     ClearColorValue DamagedHelmetIBLLightingSample::getClearColor() const

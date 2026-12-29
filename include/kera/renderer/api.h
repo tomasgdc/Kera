@@ -572,6 +572,8 @@ namespace kera
         KeraStringView debug_name{};
     };
 
+    class Frame;
+    class RenderPassRecording;
     class DescriptorSetWriter;
 
     class Renderer
@@ -590,6 +592,10 @@ namespace kera
         Renderer& operator=(const Renderer&) = delete;
         Renderer(Renderer&& other) noexcept : m_renderer(other.m_renderer), m_api(other.m_api)
         {
+            m_recording = other.m_recording;
+            m_in_pass = other.m_in_pass;
+            m_in_attachments = other.m_in_attachments;
+            other.resetRecording();
             other.m_renderer = nullptr;
             other.m_api = nullptr;
         }
@@ -601,6 +607,10 @@ namespace kera
                 destroy();
                 m_renderer = other.m_renderer;
                 m_api = other.m_api;
+                m_recording = other.m_recording;
+                m_in_pass = other.m_in_pass;
+                m_in_attachments = other.m_in_attachments;
+                other.resetRecording();
                 other.m_renderer = nullptr;
                 other.m_api = nullptr;
             }
@@ -633,12 +643,14 @@ namespace kera
             {
                 m_api->destroy(m_renderer);
             }
+            resetRecording();
             m_renderer = nullptr;
             clearLayoutCache();
         }
 
         void shutdown() noexcept
         {
+            resetRecording();
             clearLayoutCache();
             if (isValid())
             {
@@ -724,6 +736,7 @@ namespace kera
                 {
                     desc.vertex_entry_point = stringView(vertex);
                 }
+
                 if (fragment)
                 {
                     desc.fragment_entry_point = stringView(fragment);
@@ -769,13 +782,25 @@ namespace kera
             {
                 GraphicsShaderProgramDesc desc{};
                 desc.path = stringView(path);
-                if (vertex) desc.vertex_entry_point = stringView(vertex);
-                if (fragment) desc.fragment_entry_point = stringView(fragment);
+                if (vertex)
+                {
+                    desc.vertex_entry_point = stringView(vertex);
+                }
+
+                if (fragment)
+                {
+                    desc.fragment_entry_point = stringView(fragment);
+                }
+
                 desc.debug_name = stringView(debug_name);
                 const auto abi_desc = desc.view();
                 KeraError error{};
                 auto program = m_api->create_graphics_shader_program_checked(m_renderer, &abi_desc, &error);
-                if (!program.isValid()) return Output::failure(fromAbiError(error));
+
+                if (!program.isValid())
+                {
+                    return Output::failure(fromAbiError(error));
+                }
                 return Output::success(program);
             }
             auto program = shaderFile(path).graphics(vertex, fragment, debug_name);
@@ -814,7 +839,10 @@ namespace kera
                 const auto abi_desc = pipelineView(desc);
                 KeraError error{};
                 auto pipeline = m_api->create_graphics_pipeline_checked(m_renderer, &abi_desc, &error);
-                if (!pipeline.isValid()) return Output::failure(fromAbiError(error));
+                if (!pipeline.isValid())
+                {
+                    return Output::failure(fromAbiError(error));
+                }
                 return Output::success(pipeline);
             }
 
@@ -1104,7 +1132,12 @@ namespace kera
                 setAttachmentUnavailableError(error);
                 return false;
             }
-            return m_api->begin_attachment_rendering(m_renderer, frame, &desc, error) != 0;
+            if (m_in_pass || m_in_attachments || !m_api->begin_attachment_rendering(m_renderer, frame, &desc, error))
+            {
+                return false;
+            }
+            m_in_attachments = frame.isValid() && frame == m_recording;
+            return true;
         }
 
         bool endAttachmentRendering(KeraFrameHandle frame, KeraAttachmentError* error = nullptr) noexcept
@@ -1114,7 +1147,15 @@ namespace kera
                 setAttachmentUnavailableError(error);
                 return false;
             }
-            return m_api->end_attachment_rendering(m_renderer, frame, error) != 0;
+            if (m_in_pass || !m_api->end_attachment_rendering(m_renderer, frame, error))
+            {
+                return false;
+            }
+            if (frame == m_recording)
+            {
+                m_in_attachments = false;
+            }
+            return true;
         }
 
         bool resolveAttachmentTexture(KeraFrameHandle frame, KeraTextureHandle source, KeraTextureHandle destination,
@@ -1189,15 +1230,15 @@ namespace kera
 
         /// Starts an update that selects the current ring slot for typed uniform buffers.
         DescriptorSetWriter updateDescriptors(KeraDescriptorSetHandle set, KeraFrameHandle frame) noexcept;
-        KeraFrameHandle beginFrame() noexcept
-        {
-            return isValid() ? m_api->begin_frame(m_renderer) : KeraFrameHandle{};
-        }
+        /// Acquires a frame for recording. Submit it explicitly with Frame::submit().
+        /// @return An invalid frame if acquisition fails or another frame is still active.
+        [[nodiscard]] Frame beginFrame() noexcept;
 
         void beginRenderPass(KeraFrameHandle frame, const KeraRenderPassDesc& desc) noexcept
         {
-            if (isValid())
+            if (isValid() && frame.isValid() && frame == m_recording && !m_in_attachments && !m_in_pass)
             {
+                startPass();
                 m_api->begin_render_pass(m_renderer, frame, &desc);
             }
         }
@@ -1205,16 +1246,19 @@ namespace kera
         void beginRenderPass(KeraFrameHandle frame, KeraRenderTargetHandle target,
                              const KeraRenderPassDesc& desc) noexcept
         {
-            if (isValid())
+            if (isValid() && frame.isValid() && frame == m_recording && !m_in_attachments && !m_in_pass &&
+                target.isValid())
             {
+                startPass();
                 m_api->begin_render_pass_target(m_renderer, frame, target, &desc);
             }
         }
 
         void endRenderPass(KeraFrameHandle frame) noexcept
         {
-            if (isValid())
+            if (isValid() && frame == m_recording && m_in_pass)
             {
+                m_in_pass = false;
                 m_api->end_render_pass(m_renderer, frame);
             }
         }
@@ -1223,6 +1267,10 @@ namespace kera
         {
             if (isValid())
             {
+                if (m_in_pass && frame == m_recording)
+                {
+                    m_pipeline = pipeline;
+                }
                 m_api->bind_pipeline(m_renderer, frame, pipeline);
             }
         }
@@ -1252,6 +1300,10 @@ namespace kera
         {
             if (isValid())
             {
+                if (m_in_pass && frame == m_recording)
+                {
+                    m_has_indices = buffer.isValid();
+                }
                 m_api->bind_index_buffer(m_renderer, frame, buffer, static_cast<KeraIndexFormat>(format), offset);
             }
         }
@@ -1275,7 +1327,12 @@ namespace kera
 
         bool endFrame(KeraFrameHandle frame) noexcept
         {
-            return isValid() && m_api->end_frame(m_renderer, frame) != 0;
+            if (!isValid() || m_in_pass || m_in_attachments || !frame.isValid() || frame != m_recording)
+            {
+                return false;
+            }
+            resetRecording();
+            return m_api->end_frame(m_renderer, frame) != 0;
         }
 
         bool loadGltfModel(const KeraGltfLoadDesc& desc, KeraGltfLoadedModel& out_model) noexcept
@@ -1418,6 +1475,32 @@ namespace kera
             }
         }
 
+        friend class Frame;
+        friend class RenderPassRecording;
+        FrameHandle m_recording{};
+        uint64_t m_frame_serial = 0;
+        uint64_t m_pass_serial = 0;
+        GraphicsPipelineHandle m_pipeline{};
+        bool m_has_indices = false;
+        bool m_in_pass = false;
+        bool m_in_attachments = false;
+
+        void startPass() noexcept
+        {
+            ++m_pass_serial;
+            m_in_pass = true;
+            m_pipeline = {};
+            m_has_indices = false;
+        }
+
+        void resetRecording() noexcept
+        {
+            ++m_frame_serial;
+            m_recording = {};
+            m_in_attachments = false;
+            m_in_pass = false;
+        }
+
         friend class DescriptorSetWriter;
 
         // Bounded, allocation-free cache. Set generations distinguish recycled handles.
@@ -1468,6 +1551,238 @@ namespace kera
         KeraRenderer* m_renderer = nullptr;
         const KeraRendererApiV1* m_api = nullptr;
     };
+
+    /// A non-owning view of an acquired frame. All copies refer to the same frame.
+    /// @note Do not move or destroy the renderer while using the frame or any of its passes.
+    class Frame
+    {
+    public:
+        /// Returns whether this frame is still active.
+        bool isValid() const noexcept
+        {
+            return m_renderer.isValid() && m_serial == m_renderer.m_frame_serial && m_handle.isValid();
+        }
+
+        explicit operator bool() const noexcept
+        {
+            return isValid();
+        }
+
+        /// Returns the underlying handle for uploads and other handle-based commands.
+        operator FrameHandle() const noexcept
+        {
+            return isValid() ? m_handle : FrameHandle{};
+        }
+
+        /// Submits the frame to the backend.
+        /// @return @c false if the frame is invalid, a pass is open, or the backend rejects the submission.
+        /// @note If a pass is open, end it and retry. Once submission reaches the backend, all frame copies
+        /// become invalid, even if submission fails.
+        bool submit() const noexcept
+        {
+            return isValid() && m_renderer.endFrame(m_handle);
+        }
+
+        /// Records a backbuffer pass with default clear values.
+        /// @return @c true if the callback was invoked. The pass ends automatically when @p draw returns.
+        template <typename Draw>
+        bool renderPass(Draw&& draw) const
+        {
+            return renderPass(KeraRenderPassDesc{{}, 1.0f}, static_cast<Draw&&>(draw));
+        }
+
+        /// Records an offscreen pass with default clear values.
+        /// @return @c true if the callback was invoked. The pass ends automatically when @p draw returns.
+        template <typename Draw>
+        bool renderPass(RenderTargetHandle target, Draw&& draw) const
+        {
+            return renderPass(target, KeraRenderPassDesc{{}, 1.0f}, static_cast<Draw&&>(draw));
+        }
+
+        /// Records a backbuffer pass with the supplied clear values.
+        /// @return @c true if the callback was invoked. The pass ends automatically when @p draw returns.
+        template <typename Draw>
+        bool renderPass(const KeraRenderPassDesc& desc, Draw&& draw) const;
+
+        /// Records an offscreen pass with the supplied clear values.
+        /// @return @c true if the callback was invoked. The pass ends automatically when @p draw returns.
+        template <typename Draw>
+        bool renderPass(RenderTargetHandle target, const KeraRenderPassDesc& desc, Draw&& draw) const;
+
+    private:
+        friend class Renderer;
+        friend class RenderPassRecording;
+        Frame(Renderer& renderer, FrameHandle handle) noexcept
+            : m_renderer(renderer), m_handle(handle), m_serial(renderer.m_frame_serial)
+        {
+        }
+
+        Renderer& m_renderer;
+        FrameHandle m_handle;
+        uint64_t m_serial;
+    };
+
+    /// Non-owning pair of typed buffers for RenderPassRecording::draw().
+    template <BufferElement V, IndexElement I>
+    struct IndexedMesh
+    {
+        VertexBuffer<V> vertices;
+        IndexBuffer<I> indices;
+    };
+
+    /// Records commands during a Frame::renderPass() callback. Do not retain the pass after the callback returns.
+    /// @note A command returns @c true if it was forwarded to the backend. This does not indicate GPU completion.
+    class RenderPassRecording
+    {
+    public:
+        RenderPassRecording(const RenderPassRecording&) = delete;
+        RenderPassRecording& operator=(const RenderPassRecording&) = delete;
+        /// Returns whether this pass is still active and accepts commands.
+        explicit operator bool() const noexcept
+        {
+            return m_frame.isValid() && m_frame.m_renderer.m_in_pass && m_serial == m_frame.m_renderer.m_pass_serial;
+        }
+
+        /// Selects the graphics pipeline for subsequent descriptor bindings and draws.
+        bool bindPipeline(GraphicsPipelineHandle pipeline) noexcept
+        {
+            if (!*this || !pipeline.isValid())
+            {
+                return false;
+            }
+
+            m_frame.m_renderer.bindPipeline(m_frame, pipeline);
+            return true;
+        }
+
+        /// Binds @p set at index 0 using the current graphics pipeline.
+        /// @pre Bind a graphics pipeline in this pass before binding a descriptor set.
+        bool bindDescriptorSet(DescriptorSetHandle set) noexcept
+        {
+            if (!*this || !m_frame.m_renderer.m_pipeline.isValid() || !set.isValid())
+            {
+                return false;
+            }
+
+            m_frame.m_renderer.bindDescriptorSet(m_frame, m_frame.m_renderer.m_pipeline, set);
+            return true;
+        }
+
+        /// Binds a typed vertex stream to @p slot, starting at byte offset @p offset.
+        template <BufferElement T>
+        bool bindVertexBuffer(VertexBuffer<T> buffer, uint32_t slot = 0, size_t offset = 0) noexcept
+        {
+            return bindVertexBuffer(buffer.handle, slot, offset);
+        }
+
+        /// Binds a raw vertex buffer. The offset is measured in bytes.
+        bool bindVertexBuffer(BufferHandle buffer, uint32_t slot = 0, size_t offset = 0) noexcept
+        {
+            if (!*this || !buffer.isValid())
+            {
+                return false;
+            }
+
+            m_frame.m_renderer.bindVertexBuffer(m_frame, slot, buffer, offset);
+            return true;
+        }
+
+        /// Infers the index format from the element type. The offset is measured in bytes.
+        template <IndexElement T>
+        bool bindIndexBuffer(IndexBuffer<T> buffer, size_t offset = 0) noexcept
+        {
+            return bindIndexBuffer(buffer.handle, detail::IndexTraits<T>::kFormat, offset);
+        }
+
+        /// Binds a raw index buffer with an explicit format and byte offset.
+        bool bindIndexBuffer(BufferHandle buffer, EIndexFormat format, size_t offset = 0) noexcept
+        {
+            if (!*this || !buffer.isValid())
+            {
+                return false;
+            }
+
+            m_frame.m_renderer.bindIndexBuffer(m_frame, buffer, format, offset);
+            return true;
+        }
+
+        /// Draws @p count indices per instance using the current bindings.
+        /// @pre Bind a pipeline and an index buffer in this pass. Both @p count and @p instances must be nonzero.
+        bool drawIndexed(uint32_t count, uint32_t instances = 1) noexcept
+        {
+            if (!*this || !m_frame.m_renderer.m_pipeline.isValid() || !m_frame.m_renderer.m_has_indices || !count ||
+                !instances)
+            {
+                return false;
+            }
+
+            m_frame.m_renderer.drawIndexed(m_frame, count, instances);
+            return true;
+        }
+
+        /// Binds the vertex buffer at slot 0 and draws all indices in @p mesh.
+        /// @pre Bind a compatible graphics pipeline first.
+        template <BufferElement V, IndexElement I>
+        bool draw(const IndexedMesh<V, I>& mesh, uint32_t instances = 1) noexcept
+        {
+            return *this && m_frame.m_renderer.m_pipeline.isValid() && mesh.indices.isValid() && mesh.indices.count &&
+                   instances && bindVertexBuffer(mesh.vertices) && bindIndexBuffer(mesh.indices) &&
+                   drawIndexed(mesh.indices.count, instances);
+        }
+
+    private:
+        friend class Frame;
+        explicit RenderPassRecording(Frame frame) noexcept : m_frame(frame), m_serial(frame.m_renderer.m_pass_serial) {}
+        ~RenderPassRecording()
+        {
+            if (*this)
+            {
+                m_frame.m_renderer.endRenderPass(m_frame);
+            }
+        }
+
+        Frame m_frame;
+        uint64_t m_serial;
+    };
+
+    inline Frame Renderer::beginFrame() noexcept
+    {
+        if (!isValid() || m_recording.isValid())
+        {
+            return Frame(*this, {});
+        }
+
+        m_recording = m_api->begin_frame(m_renderer);
+        return Frame(*this, m_recording);
+    }
+
+    template <typename Draw>
+    bool Frame::renderPass(const KeraRenderPassDesc& desc, Draw&& draw) const
+    {
+        if (!isValid() || m_renderer.m_in_attachments || m_renderer.m_in_pass)
+        {
+            return false;
+        }
+
+        m_renderer.beginRenderPass(m_handle, desc);
+        RenderPassRecording pass(*this);
+        static_cast<Draw&&>(draw)(pass);
+        return true;
+    }
+
+    template <typename Draw>
+    bool Frame::renderPass(RenderTargetHandle target, const KeraRenderPassDesc& desc, Draw&& draw) const
+    {
+        if (!isValid() || m_renderer.m_in_attachments || m_renderer.m_in_pass || !target.isValid())
+        {
+            return false;
+        }
+
+        m_renderer.beginRenderPass(m_handle, target, desc);
+        RenderPassRecording pass(*this);
+        static_cast<Draw&&>(draw)(pass);
+        return true;
+    }
 
     /// Writes descriptors immediately. The first failure stops the chain without undoing earlier writes.
     class DescriptorSetWriter
@@ -1666,6 +1981,7 @@ namespace kera
     {
         return DescriptorSetWriter(*this, set, frame);
     }
+
     inline DescriptorSetWriter Renderer::updateDescriptors(KeraDescriptorSetHandle set) noexcept
     {
         return DescriptorSetWriter(*this, set);

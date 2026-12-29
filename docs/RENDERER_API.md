@@ -201,33 +201,63 @@ select the format from `uint16_t` or `uint32_t`.
 
 ### Every frame
 
-After processing events, acquire a frame. Skip drawing if it is invalid.
-Binding 0 matches the default slot in `vertexLayout<Vertex>()`.
+After processing events, acquire a frame. If acquisition fails, skip drawing
+and try again on the next iteration. By default, `bindVertexBuffer()` uses
+slot 0, which matches `vertexLayout<Vertex>()`.
 
 ```cpp
-auto frame = renderer.beginFrame();
-
-if (frame.isValid())
+if (auto frame = renderer.beginFrame())
 {
-    renderer.beginRenderPass(frame, {
+    const KeraRenderPassDesc clear{
         .clear_color = {0.02f, 0.02f, 0.03f, 1.0f},
         .clear_depth = 1.0f,
+    };
+
+    frame.renderPass(clear, [&](auto& pass)
+    {
+        pass.bindPipeline(pipeline);
+        pass.bindVertexBuffer(mesh);
+        pass.bindIndexBuffer(triangles);
+        pass.drawIndexed(triangles.count);
     });
 
-    renderer.bindPipeline(frame, pipeline);
-    renderer.bindVertexBuffer(frame, 0, mesh);
-    renderer.bindIndexBuffer(frame, triangles);
-
-    renderer.drawIndexed(frame, triangles.count);
-
-    renderer.endRenderPass(frame);
-
-    if (!renderer.endFrame(frame))
+    if (!frame.submit())
     {
         keraLog(KERA_LOG_LEVEL_ERROR, kera::stringView("Could not submit frame."));
     }
 }
 ```
+
+To render to an offscreen target first, insert the following code inside the
+`if` block, before the backbuffer callback:
+
+```cpp
+frame.renderPass(target, [&](auto& pass) {
+    pass.bindPipeline(scenePipeline);
+    pass.bindDescriptorSet(descriptors); // set 0, using the current pipeline
+    pass.draw(kera::IndexedMesh{mesh, triangles});
+});
+```
+
+Omit `target` to render to the backbuffer. The default clear depth is 1.
+The pass reference is valid only during the callback. Kera ends the pass
+when the callback returns, including on early returns.
+
+- **Starting a pass:** Passes cannot overlap. If a pass is already open or
+  the frame or target is invalid, `renderPass()` skips the callback and
+  returns `false`.
+- **Recording commands:** A `true` result from `renderPass()` means the
+  callback ran. Check individual command results to detect invalid calls,
+  such as drawing without first binding a pipeline and an index buffer.
+  These results do not indicate whether the GPU completed the work.
+- **Submitting a frame:** Call `frame.submit()` explicitly. If a pass is
+  still open, submission returns `false`. Submit after the callback returns.
+  Once the backend receives the submission, all copies of the frame become
+  invalid, even if submission fails.
+
+Do not move or destroy the renderer while using the frame or its passes.
+You can pass a frame directly to functions that accept a `FrameHandle`,
+such as uniform upload functions.
 
 The sample splits this work across the [event loop](../samples/samples.cpp),
 [render pass helper](../samples/render_context.cpp) and
@@ -403,12 +433,12 @@ for (auto& set : sets)
 }
 ```
 
-**Every frame**, replace the commands between `beginRenderPass` and
-`endRenderPass` with the following. Start with an identity camera. Use the
+**Every frame**, replace the body of the backbuffer callback with the
+following code. Start with an identity camera. Use the
 same frame for upload and binding so the shader reads the slot just written.
 Inside the pass, bind the mesh and the transform buffer (`transforms`).
 Draw one instance per uploaded transform. If the update fails, skip the draw
-but still end the pass and frame.
+but still submit the frame after the callback returns.
 
 ```cpp
 const Camera uniforms{glm::mat4(1.0f), glm::mat4(1.0f)};
@@ -421,13 +451,13 @@ if (slot < slotCount && renderer.uploadUniformBuffer(camera, frame, uniforms))
 
     if (writer)
     {
-        renderer.bindPipeline(frame, pipeline);
-        renderer.bindVertexBuffer(frame, 0, mesh);
-        renderer.bindVertexBuffer(frame, 1, transforms);
-        renderer.bindIndexBuffer(frame, triangles);
-        renderer.bindDescriptorSet(frame, pipeline, sets[slot]);
+        pass.bindPipeline(pipeline);
+        pass.bindVertexBuffer(mesh);
+        pass.bindVertexBuffer(transforms, 1);
+        pass.bindIndexBuffer(triangles);
+        pass.bindDescriptorSet(sets[slot]);
 
-        renderer.drawIndexed(frame, triangles.count, transforms.count);
+        pass.drawIndexed(triangles.count, transforms.count);
     }
     else
     {

@@ -442,27 +442,24 @@ namespace kera
             return;
         }
 
-        context.renderToTexture(m_scene_render_target, {0.0f, 0.0f, 0.0f, 1.0f},
-                                [this](FrameHandle frame)
-                                {
-                                    m_renderer.bindPipeline(frame, m_geometry_pipeline);
-                                    m_renderer.bindVertexBuffer(frame, 0, m_vertex_buffer);
-                                    m_renderer.bindVertexBuffer(frame, 1, m_instance_buffer);
-                                    m_renderer.bindIndexBuffer(frame, m_index_buffer);
-                                    m_renderer.bindDescriptorSet(frame, m_geometry_pipeline, m_geometry_descriptor_set);
-                                    m_renderer.drawIndexed(frame, m_index_buffer.count, m_instance_count);
-                                });
+        context.recordTexture(m_scene_render_target, {0.0f, 0.0f, 0.0f, 1.0f},
+                              [this](RenderPassRecording& pass)
+                              {
+                                  pass.bindPipeline(m_geometry_pipeline);
+                                  pass.bindVertexBuffer(m_vertex_buffer);
+                                  pass.bindVertexBuffer(m_instance_buffer, 1);
+                                  pass.bindIndexBuffer(m_index_buffer);
+                                  pass.bindDescriptorSet(m_geometry_descriptor_set);
+                                  pass.drawIndexed(m_index_buffer.count, m_instance_count);
+                              });
 
-        context.renderToBackbuffer(getClearColor(),
-                                   [this](FrameHandle frame)
-                                   {
-                                       m_renderer.bindPipeline(frame, m_lighting_pipeline);
-                                       m_renderer.bindVertexBuffer(frame, 0, m_fullscreen_vertex_buffer);
-                                       m_renderer.bindIndexBuffer(frame, m_fullscreen_index_buffer);
-                                       m_renderer.bindDescriptorSet(frame, m_lighting_pipeline,
-                                                                    m_lighting_descriptor_set);
-                                       m_renderer.drawIndexed(frame, m_fullscreen_index_buffer.count);
-                                   });
+        context.recordBackbuffer(getClearColor(),
+                                 [this](RenderPassRecording& pass)
+                                 {
+                                     pass.bindPipeline(m_lighting_pipeline);
+                                     pass.bindDescriptorSet(m_lighting_descriptor_set);
+                                     pass.draw(IndexedMesh{m_fullscreen_vertex_buffer, m_fullscreen_index_buffer});
+                                 });
     }
 
     void InstancedTriangleManyLightsSample::destroyRenderResources()
