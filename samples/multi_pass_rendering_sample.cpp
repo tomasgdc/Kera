@@ -278,7 +278,7 @@ namespace kera
 
     bool MultiPassRenderingSample::createShaderPrograms()
     {
-        const auto loadProgram =
+        const auto load_program =
             [this](ShaderProgramHandle& program, const char* vertex, const char* fragment, const char* name)
         {
             const auto shader = m_renderer.loadShader(kShaderPath, vertex, fragment, name);
@@ -293,42 +293,43 @@ namespace kera
             return true;
         };
 
-        if (!loadProgram(m_scene_shader_program, "sceneVertexMain", "sceneFragmentMain", "Multi-Pass Scene Shader"))
+        if (!load_program(m_scene_shader_program, "sceneVertexMain", "sceneFragmentMain", "Multi-Pass Scene Shader"))
         {
             return false;
         }
 
-        if (!loadProgram(m_shadow_shader_program, "shadowVertexMain", "shadowFragmentMain", "Multi-Pass Shadow Shader"))
+        if (!load_program(m_shadow_shader_program, "shadowVertexMain", "shadowFragmentMain",
+                          "Multi-Pass Shadow Shader"))
         {
             return false;
         }
 
-        if (!loadProgram(m_composite_shader_program, "compositeVertexMain", "compositeFragmentMain",
-                         "Multi-Pass Composite Shader"))
+        if (!load_program(m_composite_shader_program, "compositeVertexMain", "compositeFragmentMain",
+                          "Multi-Pass Composite Shader"))
         {
             return false;
         }
 
-        if (!loadProgram(m_shadow_preview_shader_program, "compositeVertexMain", "shadowPreviewFragmentMain",
-                         "Multi-Pass Shadow Preview Shader"))
+        if (!load_program(m_shadow_preview_shader_program, "compositeVertexMain", "shadowPreviewFragmentMain",
+                          "Multi-Pass Shadow Preview Shader"))
         {
             return false;
         }
 
-        if (!loadProgram(m_shadow_inset_shader_program, "compositeVertexMain", "shadowInsetFragmentMain",
-                         "Multi-Pass Shadow Inset Shader"))
+        if (!load_program(m_shadow_inset_shader_program, "compositeVertexMain", "shadowInsetFragmentMain",
+                          "Multi-Pass Shadow Inset Shader"))
         {
             return false;
         }
 
-        if (!loadProgram(m_msaa_comparison_shader_program, "compositeVertexMain", "msaaComparisonFragmentMain",
-                         "Multi-Pass MSAA Comparison Shader"))
+        if (!load_program(m_msaa_comparison_shader_program, "compositeVertexMain", "msaaComparisonFragmentMain",
+                          "Multi-Pass MSAA Comparison Shader"))
         {
             return false;
         }
 
-        if (!loadProgram(m_shadow_comparison_shader_program, "compositeVertexMain", "shadowComparisonFragmentMain",
-                         "Multi-Pass Shadow Comparison Shader"))
+        if (!load_program(m_shadow_comparison_shader_program, "compositeVertexMain", "shadowComparisonFragmentMain",
+                          "Multi-Pass Shadow Comparison Shader"))
         {
             return false;
         }
@@ -458,9 +459,9 @@ namespace kera
 
         const VertexInputLayout composite_vertex_input = vertexLayout<FullscreenTriangleVertex>();
 
-        const auto createFullscreenPipeline = [this, &composite_vertex_input](GraphicsPipelineHandle& target,
-                                                                              ShaderProgramHandle program,
-                                                                              const char* name)
+        const auto create_fullscreen_pipeline = [this, &composite_vertex_input](GraphicsPipelineHandle& target,
+                                                                                ShaderProgramHandle program,
+                                                                                const char* name)
         {
             const auto pipeline = m_renderer.createPipeline({
                 .shader_program = program,
@@ -479,32 +480,32 @@ namespace kera
             return true;
         };
 
-        if (!createFullscreenPipeline(m_composite_pipeline, m_composite_shader_program,
-                                      "Attachment Playground Composite Pipeline"))
+        if (!create_fullscreen_pipeline(m_composite_pipeline, m_composite_shader_program,
+                                        "Attachment Playground Composite Pipeline"))
         {
             return false;
         }
 
-        if (!createFullscreenPipeline(m_shadow_preview_pipeline, m_shadow_preview_shader_program,
-                                      "Attachment Playground Shadow Preview Pipeline"))
+        if (!create_fullscreen_pipeline(m_shadow_preview_pipeline, m_shadow_preview_shader_program,
+                                        "Attachment Playground Shadow Preview Pipeline"))
         {
             return false;
         }
 
-        if (!createFullscreenPipeline(m_shadow_inset_pipeline, m_shadow_inset_shader_program,
-                                      "Attachment Playground Shadow Inset Pipeline"))
+        if (!create_fullscreen_pipeline(m_shadow_inset_pipeline, m_shadow_inset_shader_program,
+                                        "Attachment Playground Shadow Inset Pipeline"))
         {
             return false;
         }
 
-        if (!createFullscreenPipeline(m_msaa_comparison_pipeline, m_msaa_comparison_shader_program,
-                                      "Attachment Playground MSAA Comparison Pipeline"))
+        if (!create_fullscreen_pipeline(m_msaa_comparison_pipeline, m_msaa_comparison_shader_program,
+                                        "Attachment Playground MSAA Comparison Pipeline"))
         {
             return false;
         }
 
-        if (!createFullscreenPipeline(m_shadow_comparison_pipeline, m_shadow_comparison_shader_program,
-                                      "Attachment Playground Shadow Comparison Pipeline"))
+        if (!create_fullscreen_pipeline(m_shadow_comparison_pipeline, m_shadow_comparison_shader_program,
+                                        "Attachment Playground Shadow Comparison Pipeline"))
         {
             return false;
         }
