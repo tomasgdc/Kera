@@ -438,6 +438,7 @@ namespace
         {
             return;
         }
+
         if (renderer->renderer)
         {
             renderer->renderer->shutdown();
@@ -477,7 +478,10 @@ namespace
 
     void shutdownUi(KeraRenderer* renderer)
     {
-        if (renderer && renderer->renderer) renderer->renderer->shutdownUi();
+        if (renderer && renderer->renderer)
+        {
+            renderer->renderer->shutdownUi();
+        }
     }
 
     void handleUiEvent(KeraRenderer* renderer, const void* sdl_event)
@@ -495,12 +499,18 @@ namespace
 
     void endUi(KeraRenderer* renderer)
     {
-        if (renderer && renderer->renderer) renderer->renderer->endUi();
+        if (renderer && renderer->renderer)
+        {
+            renderer->renderer->endUi();
+        }
     }
 
     void renderUi(KeraRenderer* renderer, KeraFrameHandle frame)
     {
-        if (renderer && renderer->renderer) renderer->renderer->renderUi(fromKera<kera::FrameHandle>(frame));
+        if (renderer && renderer->renderer)
+        {
+            renderer->renderer->renderUi(fromKera<kera::FrameHandle>(frame));
+        }
     }
 
     int isUiAvailable(const KeraRenderer* renderer)
@@ -545,17 +555,63 @@ namespace
         return path;
     }
 
-    KeraShaderProgramHandle createGraphicsShaderProgram(KeraRenderer* renderer,
-                                                        const KeraGraphicsShaderProgramDesc* desc)
+    void storeError(KeraError* out, const kera::Error& error)
     {
-        if (!renderer || !renderer->renderer || !desc) return {};
-        return toKera(renderer->renderer->createGraphicsShaderProgram({
+        if (!out)
+        {
+            return;
+        }
+
+        out->code = static_cast<KeraErrorCode>(error.code());
+        memcpy(out->message, error.message(), strlen(error.message()) + 1);
+    }
+
+    KeraShaderProgramHandle createGraphicsShaderProgramChecked(KeraRenderer* renderer,
+                                                               const KeraGraphicsShaderProgramDesc* desc,
+                                                               KeraError* error)
+    {
+        if (error)
+        {
+            *error = {};
+        }
+
+        if (!renderer || !renderer->renderer || !desc)
+        {
+            storeError(error, {kera::ErrorCode::INVALID_ARGUMENT, "Expected renderer and shader description."});
+            return {};
+        }
+
+        auto result = renderer->renderer->tryCreateGraphicsShaderProgram({
             .path = resolveShaderPath(*renderer, toString(desc->path)),
             .vertex_entry_point = toString(desc->vertex_entry_point),
             .fragment_entry_point = toString(desc->fragment_entry_point),
             .source = static_cast<kera::EShaderSourceKind>(desc->source),
             .debug_name = toString(desc->debug_name),
-        }));
+        });
+
+        if (!result)
+        {
+            storeError(error, result.error());
+            return {};
+        }
+        return toKera(*result);
+    }
+
+    KeraShaderProgramHandle createGraphicsShaderProgram(KeraRenderer* renderer,
+                                                        const KeraGraphicsShaderProgramDesc* desc)
+    {
+        if (!renderer || !renderer->renderer || !desc)
+        {
+            return {};
+        }
+
+        KeraError error{};
+        auto handle = createGraphicsShaderProgramChecked(renderer, desc, &error);
+        if (!handle.isValid())
+        {
+            kera::Logger::getInstance().error(error.message);
+        }
+        return handle;
     }
 
     int destroyShaderProgram(KeraRenderer* renderer, KeraShaderProgramHandle program)
@@ -687,6 +743,30 @@ namespace
                        renderer->renderer->destroyRenderTarget(fromKera<kera::RenderTargetHandle>(target))
                    ? 1
                    : 0;
+    }
+
+    KeraGraphicsPipelineHandle createGraphicsPipelineChecked(KeraRenderer* renderer,
+                                                             const KeraGraphicsPipelineCreateDesc* desc,
+                                                             KeraError* error)
+    {
+        if (error)
+        {
+            *error = {};
+        }
+
+        if (!renderer || !renderer->renderer || !desc)
+        {
+            storeError(error, {kera::ErrorCode::INVALID_ARGUMENT, "Expected renderer and pipeline description."});
+            return {};
+        }
+
+        auto result = renderer->renderer->tryCreateGraphicsPipeline(fromKera(*desc));
+        if (!result)
+        {
+            storeError(error, result.error());
+            return {};
+        }
+        return toKera(*result);
     }
 
     KeraGraphicsPipelineHandle createGraphicsPipeline(KeraRenderer* renderer,
@@ -862,7 +942,10 @@ namespace
 
     void endRenderPass(KeraRenderer* renderer, KeraFrameHandle frame)
     {
-        if (renderer && renderer->renderer) renderer->renderer->endRenderPass(fromKera<kera::FrameHandle>(frame));
+        if (renderer && renderer->renderer)
+        {
+            renderer->renderer->endRenderPass(fromKera<kera::FrameHandle>(frame));
+        }
     }
 
     void bindPipeline(KeraRenderer* renderer, KeraFrameHandle frame, KeraGraphicsPipelineHandle pipeline)
@@ -931,10 +1014,11 @@ namespace
             .debug_name = toString(desc->debug_name),
             .require_material_textures = desc->require_material_textures != 0,
         };
-        kera::RendererResult<kera::GltfLoadedModel> result = kera::loadGltfModel(*renderer->renderer, load_desc);
+
+        kera::Result<kera::GltfLoadedModel> result = kera::loadGltfModel(*renderer->renderer, load_desc);
         if (!result)
         {
-            kera::Logger::getInstance().error("glTF load failed: " + result.errorMessage());
+            kera::Logger::getInstance().error("glTF load failed: " + std::string(result.error().message()));
             return 0;
         }
 
@@ -948,6 +1032,7 @@ namespace
         {
             return;
         }
+
         kera::GltfLoadedModel internal_model = fromKeraModel(*model);
         kera::destroyGltfModel(*renderer->renderer, internal_model);
         *model = {};
@@ -959,22 +1044,25 @@ namespace
         {
             return 0;
         }
+
         *out_scene = {};
-        kera::RendererResult<kera::GltfLoadedScene> result = kera::loadGltfScene(
+        kera::Result<kera::GltfLoadedScene> result = kera::loadGltfScene(
             *renderer->renderer, {.path = toString(desc->path),
                                   .debug_name = toString(desc->debug_name),
                                   .require_material_textures = desc->require_material_textures != 0});
         if (!result)
         {
-            kera::Logger::getInstance().error("glTF scene load failed: " + result.errorMessage());
+            kera::Logger::getInstance().error("glTF scene load failed: " + std::string(result.error().message()));
             return 0;
         }
+
         const std::vector<kera::GltfLoadedModel>& draws = result.value().draw_items;
         if (draws.size() > UINT32_MAX)
         {
             kera::destroyGltfScene(*renderer->renderer, result.value());
             return 0;
         }
+
         KeraGltfLoadedModel* public_draws = new (std::nothrow) KeraGltfLoadedModel[draws.size()];
         if (!public_draws)
         {
@@ -982,10 +1070,12 @@ namespace
             kera::Logger::getInstance().error("glTF scene load failed: insufficient memory for public draw items.");
             return 0;
         }
+
         for (size_t i = 0; i < draws.size(); ++i)
         {
             public_draws[i] = toKera(draws[i]);
         }
+
         out_scene->draw_items = public_draws;
         out_scene->draw_count = static_cast<uint32_t>(draws.size());
         return 1;
@@ -997,17 +1087,20 @@ namespace
         {
             return;
         }
+
         if (scene->draw_count != 0 && !scene->draw_items)
         {
             *scene = {};
             return;
         }
+
         kera::GltfLoadedScene internal_scene;
         internal_scene.draw_items.reserve(scene->draw_count);
         for (uint32_t i = 0; i < scene->draw_count; ++i)
         {
             internal_scene.draw_items.push_back(fromKeraModel(scene->draw_items[i]));
         }
+
         kera::destroyGltfScene(*renderer->renderer, internal_scene);
         delete[] scene->draw_items;
         *scene = {};
@@ -1048,13 +1141,14 @@ namespace
         {
             return 0;
         }
+
         *out_timings = {};
         if (!renderer || !renderer->renderer)
         {
             return 0;
         }
 
-        kera::RendererResult<std::vector<kera::GpuTimingFrame>> result = renderer->renderer->takeCompletedGpuTimings();
+        kera::Result<std::vector<kera::GpuTimingFrame>> result = renderer->renderer->takeCompletedGpuTimings();
         if (!result)
         {
             return 0;
@@ -1110,10 +1204,10 @@ namespace
                                                .spherical_harmonics_path = toString(desc->spherical_harmonics_path),
                                                .debug_name = toString(desc->debug_name)};
 
-        kera::RendererResult<kera::IblEnvironment> result = kera::loadIblEnvironment(*renderer->renderer, load_desc);
+        kera::Result<kera::IblEnvironment> result = kera::loadIblEnvironment(*renderer->renderer, load_desc);
         if (!result)
         {
-            kera::Logger::getInstance().error("IBL environment load failed: " + result.errorMessage());
+            kera::Logger::getInstance().error("IBL environment load failed: " + std::string(result.error().message()));
             return 0;
         }
 
@@ -1133,28 +1227,28 @@ namespace
         *environment = {};
     }
 
-    KeraAttachmentErrorCode attachmentErrorCode(kera::ERendererErrorCode code)
+    KeraAttachmentErrorCode attachmentErrorCode(kera::ErrorCode code)
     {
         switch (code)
         {
-            case kera::ERendererErrorCode::NONE:
+            case kera::ErrorCode::NONE:
                 return KERA_ATTACHMENT_ERROR_NONE;
-            case kera::ERendererErrorCode::INVALID_HANDLE:
+            case kera::ErrorCode::INVALID_HANDLE:
                 return KERA_ATTACHMENT_ERROR_INVALID_HANDLE;
-            case kera::ERendererErrorCode::INVALID_STATE:
+            case kera::ErrorCode::INVALID_STATE:
                 return KERA_ATTACHMENT_ERROR_INVALID_STATE;
-            case kera::ERendererErrorCode::UNSUPPORTED:
+            case kera::ErrorCode::UNSUPPORTED:
                 return KERA_ATTACHMENT_ERROR_UNSUPPORTED;
-            case kera::ERendererErrorCode::OUT_OF_MEMORY:
+            case kera::ErrorCode::OUT_OF_MEMORY:
                 return KERA_ATTACHMENT_ERROR_OUT_OF_MEMORY;
-            case kera::ERendererErrorCode::VALIDATION_FAILED:
+            case kera::ErrorCode::VALIDATION_FAILED:
                 return KERA_ATTACHMENT_ERROR_VALIDATION_FAILED;
-            case kera::ERendererErrorCode::RESOURCE_IN_USE:
+            case kera::ErrorCode::RESOURCE_IN_USE:
                 return KERA_ATTACHMENT_ERROR_RESOURCE_IN_USE;
-            case kera::ERendererErrorCode::DEVICE_LOST:
-            case kera::ERendererErrorCode::SWAPCHAIN_OUT_OF_DATE:
-            case kera::ERendererErrorCode::REFLECTION_MISSING:
-            case kera::ERendererErrorCode::BACKEND_FAILURE:
+            case kera::ErrorCode::DEVICE_LOST:
+            case kera::ErrorCode::SWAPCHAIN_OUT_OF_DATE:
+            case kera::ErrorCode::REFLECTION_MISSING:
+            case kera::ErrorCode::BACKEND_FAILURE:
             default:
                 return KERA_ATTACHMENT_ERROR_BACKEND_FAILURE;
         }
@@ -1189,6 +1283,7 @@ namespace
         {
             renderer->attachment_error_message.clear();
         }
+
         if (error)
         {
             *error = {};
@@ -1203,12 +1298,14 @@ namespace
                                "Attachment texture descriptor has an invalid struct_size.");
             return 0;
         }
+
         if (desc->width == 0 || desc->height == 0)
         {
             setAttachmentError(nullptr, error, KERA_ATTACHMENT_ERROR_VALIDATION_FAILED,
                                "Attachment texture dimensions must be non-zero.");
             return 0;
         }
+
         if (static_cast<int>(desc->format) < static_cast<int>(KERA_TEXTURE_FORMAT_RGBA8) ||
             desc->format > KERA_TEXTURE_FORMAT_DEPTH32)
         {
@@ -1216,6 +1313,7 @@ namespace
                                "Attachment texture format is invalid.");
             return 0;
         }
+
         constexpr uint32_t kNownUsageFlags =
             KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT | KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT |
             KERA_ATTACHMENT_TEXTURE_USAGE_SAMPLED | KERA_ATTACHMENT_TEXTURE_USAGE_TRANSFER_SRC;
@@ -1225,6 +1323,7 @@ namespace
                                "Attachment texture usage contains unsupported flags.");
             return 0;
         }
+
         if (desc->sample_count != KERA_ATTACHMENT_SAMPLE_COUNT_1 &&
             desc->sample_count != KERA_ATTACHMENT_SAMPLE_COUNT_2 &&
             desc->sample_count != KERA_ATTACHMENT_SAMPLE_COUNT_4 &&
@@ -1234,6 +1333,7 @@ namespace
                                "Attachment texture sample count is invalid.");
             return 0;
         }
+
         const bool color = (desc->usage_flags & KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT) != 0;
         const bool depth = (desc->usage_flags & KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT) != 0;
         if (color == depth)
@@ -1242,6 +1342,7 @@ namespace
                                "Attachment textures must declare exactly one of color or depth-stencil usage.");
             return 0;
         }
+
         if ((color && desc->format == KERA_TEXTURE_FORMAT_DEPTH32) ||
             (depth && desc->format != KERA_TEXTURE_FORMAT_DEPTH32))
         {
@@ -1249,6 +1350,7 @@ namespace
                                "Attachment texture format does not match its attachment usage.");
             return 0;
         }
+
         if (error)
         {
             *error = {};
@@ -1264,6 +1366,7 @@ namespace
                                "Attachment rendering descriptor has an invalid struct_size.");
             return 0;
         }
+
         if (desc->color_attachment_count > KERA_RENDERER_ATTACHMENTS_MAX_COLOR_ATTACHMENTS ||
             (desc->color_attachment_count != 0 && !desc->color_attachments))
         {
@@ -1271,12 +1374,14 @@ namespace
                                "Attachment rendering has an invalid color attachment array.");
             return 0;
         }
+
         if (desc->color_attachment_count == 0 && !desc->depth_attachment)
         {
             setAttachmentError(nullptr, error, KERA_ATTACHMENT_ERROR_VALIDATION_FAILED,
                                "Attachment rendering requires at least one color or depth attachment.");
             return 0;
         }
+
         for (uint32_t index = 0; index < desc->color_attachment_count; ++index)
         {
             const KeraColorAttachmentDesc& attachment = desc->color_attachments[index];
@@ -1290,6 +1395,7 @@ namespace
                 return 0;
             }
         }
+
         if (desc->depth_attachment &&
             (static_cast<int>(desc->depth_attachment->load_op) < static_cast<int>(KERA_ATTACHMENT_LOAD_OP_LOAD) ||
              desc->depth_attachment->load_op > KERA_ATTACHMENT_LOAD_OP_DONT_CARE ||
@@ -1300,6 +1406,7 @@ namespace
                                "Attachment rendering contains an invalid depth load or store operation.");
             return 0;
         }
+
         if (error)
         {
             *error = {};
@@ -1316,6 +1423,7 @@ namespace
                                "Attachment graphics pipeline descriptor has an invalid struct_size.");
             return 0;
         }
+
         if (desc->topology != KERA_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST ||
             static_cast<int>(desc->cull_mode) < static_cast<int>(KERA_CULL_MODE_NONE) ||
             desc->cull_mode > KERA_CULL_MODE_BACK ||
@@ -1328,6 +1436,7 @@ namespace
                                "Attachment graphics pipeline contains an invalid graphics-state enum.");
             return 0;
         }
+
         if (desc->color_format_count > KERA_RENDERER_ATTACHMENTS_MAX_COLOR_ATTACHMENTS ||
             (desc->color_format_count != 0 && !desc->color_formats))
         {
@@ -1335,6 +1444,7 @@ namespace
                                "Attachment graphics pipeline has an invalid color format array.");
             return 0;
         }
+
         if (desc->sample_count != KERA_ATTACHMENT_SAMPLE_COUNT_1 &&
             desc->sample_count != KERA_ATTACHMENT_SAMPLE_COUNT_2 &&
             desc->sample_count != KERA_ATTACHMENT_SAMPLE_COUNT_4 &&
@@ -1344,18 +1454,21 @@ namespace
                                "Attachment pipeline sample count is invalid.");
             return 0;
         }
+
         if (desc->has_depth_attachment > 1)
         {
             setAttachmentError(nullptr, error, KERA_ATTACHMENT_ERROR_VALIDATION_FAILED,
                                "Attachment pipeline depth attachment flag is invalid.");
             return 0;
         }
+
         if (desc->color_format_count == 0 && !desc->has_depth_attachment)
         {
             setAttachmentError(nullptr, error, KERA_ATTACHMENT_ERROR_VALIDATION_FAILED,
                                "Attachment graphics pipelines require at least one color or depth attachment.");
             return 0;
         }
+
         for (uint32_t index = 0; index < desc->color_format_count; ++index)
         {
             if (static_cast<int>(desc->color_formats[index]) < static_cast<int>(KERA_TEXTURE_FORMAT_RGBA8) ||
@@ -1367,6 +1480,7 @@ namespace
                 return 0;
             }
         }
+
         if (desc->has_depth_attachment &&
             (static_cast<int>(desc->depth_format) < static_cast<int>(KERA_TEXTURE_FORMAT_RGBA8) ||
              desc->depth_format != KERA_TEXTURE_FORMAT_DEPTH32))
@@ -1375,6 +1489,7 @@ namespace
                                "Attachment graphics pipeline depth format must be DEPTH32.");
             return 0;
         }
+
         if (error)
         {
             *error = {};
@@ -1412,6 +1527,7 @@ namespace
                 .clear_color = fromKera(attachment.clear_color),
             });
         }
+
         if (desc.depth_attachment)
         {
             result.has_depth_attachment = true;
@@ -1443,6 +1559,7 @@ namespace
         {
             result.attachment_signature.color_formats.push_back(fromKera(desc.color_formats[index]));
         }
+
         result.attachment_signature.has_depth_attachment = desc.has_depth_attachment != 0;
         result.attachment_signature.depth_format = fromKera(desc.depth_format);
         result.attachment_signature.sample_count = static_cast<uint32_t>(desc.sample_count);
@@ -1455,6 +1572,7 @@ namespace
         {
             return {};
         }
+
         return {
             .max_color_attachments = KERA_RENDERER_ATTACHMENTS_MAX_COLOR_ATTACHMENTS,
             .supported_sample_counts = renderer->renderer->getAttachmentSupportedSampleCounts(),
@@ -1472,6 +1590,7 @@ namespace
                                "Attachment API received an invalid renderer.");
             return {};
         }
+
         if (!validateAttachmentTextureDesc(desc, error))
         {
             if (error && error->message.data)
@@ -1482,11 +1601,10 @@ namespace
             return {};
         }
 
-        const kera::RendererResult<kera::TextureHandle> result =
-            renderer->renderer->createAttachmentTexture(fromKera(*desc));
+        const kera::Result<kera::TextureHandle> result = renderer->renderer->createAttachmentTexture(fromKera(*desc));
         if (!result)
         {
-            setAttachmentError(renderer, error, attachmentErrorCode(result.errorCode()), result.errorMessage());
+            setAttachmentError(renderer, error, attachmentErrorCode(result.error().code()), result.error().message());
             return {};
         }
         return toKera(result.value());
@@ -1503,6 +1621,7 @@ namespace
                                "Attachment API received an invalid renderer.");
             return {};
         }
+
         if (!validateAttachmentGraphicsPipelineDesc(desc, error))
         {
             if (error && error->message.data)
@@ -1513,11 +1632,11 @@ namespace
             return {};
         }
 
-        const kera::RendererResult<kera::GraphicsPipelineHandle> result =
+        const kera::Result<kera::GraphicsPipelineHandle> result =
             renderer->renderer->createAttachmentGraphicsPipeline(fromKera(*desc));
         if (!result)
         {
-            setAttachmentError(renderer, error, attachmentErrorCode(result.errorCode()), result.errorMessage());
+            setAttachmentError(renderer, error, attachmentErrorCode(result.error().code()), result.error().message());
             return {};
         }
         return toKera(result.value());
@@ -1533,6 +1652,7 @@ namespace
                                "Attachment API received an invalid renderer.");
             return 0;
         }
+
         if (!validateAttachmentRenderingDesc(desc, error))
         {
             if (error && error->message.data)
@@ -1543,11 +1663,11 @@ namespace
             return 0;
         }
 
-        const kera::RendererResult<void> result =
+        const kera::Result<void> result =
             renderer->renderer->beginAttachmentRendering(fromKera<kera::FrameHandle>(frame), fromKera(*desc));
         if (!result)
         {
-            setAttachmentError(renderer, error, attachmentErrorCode(result.errorCode()), result.errorMessage());
+            setAttachmentError(renderer, error, attachmentErrorCode(result.error().code()), result.error().message());
             return 0;
         }
         return 1;
@@ -1563,11 +1683,11 @@ namespace
             return 0;
         }
 
-        const kera::RendererResult<void> result =
+        const kera::Result<void> result =
             renderer->renderer->endAttachmentRendering(fromKera<kera::FrameHandle>(frame));
         if (!result)
         {
-            setAttachmentError(renderer, error, attachmentErrorCode(result.errorCode()), result.errorMessage());
+            setAttachmentError(renderer, error, attachmentErrorCode(result.error().code()), result.error().message());
             return 0;
         }
         return 1;
@@ -1583,12 +1703,13 @@ namespace
                                "Attachment API received an invalid renderer.");
             return 0;
         }
-        const kera::RendererResult<void> result = renderer->renderer->resolveAttachmentTexture(
+
+        const kera::Result<void> result = renderer->renderer->resolveAttachmentTexture(
             fromKera<kera::FrameHandle>(frame), fromKera<kera::TextureHandle>(source),
             fromKera<kera::TextureHandle>(destination));
         if (!result)
         {
-            setAttachmentError(renderer, error, attachmentErrorCode(result.errorCode()), result.errorMessage());
+            setAttachmentError(renderer, error, attachmentErrorCode(result.error().code()), result.error().message());
             return 0;
         }
         return 1;
@@ -1671,7 +1792,9 @@ namespace
                                   .destroy_gpu_timings = destroyGpuTimings,
                                   .validate_uniform_layout = validateUniformLayout,
                                   .validate_descriptor_uniform_layout = validateDescriptorUniformLayout,
-                                  .add_shader_search_directory = addShaderSearchDirectory};
+                                  .add_shader_search_directory = addShaderSearchDirectory,
+                                  .create_graphics_shader_program_checked = createGraphicsShaderProgramChecked,
+                                  .create_graphics_pipeline_checked = createGraphicsPipelineChecked};
 
 }  // namespace
 
@@ -1723,12 +1846,14 @@ namespace kera::test
         {
             return false;
         }
-        kera::RendererResult<kera::TestAttachmentCapture> result =
+
+        kera::Result<kera::TestAttachmentCapture> result =
             renderer->renderer->takeTestAttachmentCapture(name, wait_for_completion);
         if (!result)
         {
             return false;
         }
+
         const kera::TestAttachmentCapture& captured = result.value();
         capture.width = captured.extent.width;
         capture.height = captured.extent.height;
