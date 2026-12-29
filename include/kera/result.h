@@ -97,6 +97,36 @@ namespace kera
             return m_ok;
         }
 
+        T& operator*() & noexcept
+        {
+            return value();
+        }
+
+        const T& operator*() const& noexcept
+        {
+            return value();
+        }
+
+        T&& operator*() && noexcept
+        {
+            return static_cast<T&&>(value());
+        }
+
+        const T&& operator*() const&& noexcept
+        {
+            return static_cast<const T&&>(value());
+        }
+
+        T* operator->() noexcept
+        {
+            return __builtin_addressof(value());
+        }
+
+        const T* operator->() const noexcept
+        {
+            return __builtin_addressof(value());
+        }
+
         T& value() & noexcept
         {
             assert(m_ok);
