@@ -287,7 +287,7 @@ namespace kera
         /// @return True if construction and field selection succeeded.
         constexpr explicit operator bool() const noexcept
         {
-            return error == Error::NONE;
+            return layoutError() == Error::NONE;
         }
 
         /// @brief Select fields by their registered shader names, in the order given.
@@ -362,8 +362,12 @@ namespace kera
                 {stringView("Duplicate vertex field selection."), {}, UINT32_MAX, UINT32_MAX},
                 {stringView("Ambiguous vertex field selection."), {}, UINT32_MAX, UINT32_MAX},
             };
-            if (*this) return {};
-            return {&kIssues[static_cast<size_t>(error) - 1], 1};
+            const auto issue = layoutError();
+            if (issue == Error::NONE)
+            {
+                return {};
+            }
+            return {&kIssues[static_cast<size_t>(issue) - 1], 1};
         }
 
         /// @return A C view borrowing this layout's arrays. Invalid layouts carry a zero-stride
@@ -387,6 +391,19 @@ namespace kera
 
     private:
         friend class VertexInputLayoutBuilder;
+
+        constexpr Error layoutError() const noexcept
+        {
+            if (binding_count > kMaxBindings)
+            {
+                return Error::BINDING_CAPACITY;
+            }
+            if (field_count > kMaxFields)
+            {
+                return Error::FIELD_CAPACITY;
+            }
+            return error;
+        }
 
         // Check the entire addition before writing anything. Preserve the first error.
         constexpr bool reserve(size_t binding_total, size_t field_total) noexcept
@@ -1923,8 +1940,12 @@ namespace kera
 
         m_renderer.beginRenderPass(m_handle, desc);
         RenderPassRecording pass(*this);
+        if (!pass)
+        {
+            return false;
+        }
         static_cast<Draw&&>(draw)(pass);
-        return true;
+        return static_cast<bool>(pass);
     }
 
     template <typename Draw>
@@ -1937,8 +1958,12 @@ namespace kera
 
         m_renderer.beginRenderPass(m_handle, target, desc);
         RenderPassRecording pass(*this);
+        if (!pass)
+        {
+            return false;
+        }
         static_cast<Draw&&>(draw)(pass);
-        return true;
+        return static_cast<bool>(pass);
     }
 
     /// Writes descriptors immediately. The first failure stops the chain without undoing earlier writes.
