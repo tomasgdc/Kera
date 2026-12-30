@@ -791,6 +791,7 @@ namespace kera
         uint8_t& scope_state = frame_sync.m_gpu_timing_scope_state[scope_id];
         const uint8_t required_state = end_scope ? 1u : 0u;
         const uint8_t written_state = end_scope ? 2u : 1u;
+
         if ((scope_state & written_state) != 0 || (end_scope && (scope_state & required_state) == 0))
         {
             return rendererFailure<void>(ErrorCode::INVALID_STATE, "GPU timing scope begin/end state mismatch.");
@@ -1363,6 +1364,12 @@ namespace kera
 
     bool VulkanRenderer::destroyBuffer(BufferHandle buffer)
     {
+        if (frameResourceUses(buffer))
+        {
+            Logger::getInstance().error("Cannot destroy a Buffer referenced by a recording frame.");
+            return false;
+        }
+
         if (descriptorSetsReference(buffer))
         {
             Logger::getInstance().error("Cannot destroy a Vulkan buffer that is still referenced by a descriptor set.");
@@ -2199,6 +2206,12 @@ namespace kera
 
     bool VulkanRenderer::destroySampler(SamplerHandle sampler)
     {
+        if (frameResourceUses(sampler))
+        {
+            Logger::getInstance().error("Cannot destroy a Sampler referenced by a recording frame.");
+            return false;
+        }
+
         if (descriptorSetsReference(sampler))
         {
             Logger::getInstance().error(
@@ -2519,6 +2532,12 @@ namespace kera
 
     bool VulkanRenderer::destroyGraphicsPipeline(GraphicsPipelineHandle pipeline)
     {
+        if (frameResourceUses(pipeline))
+        {
+            Logger::getInstance().error("Cannot destroy a GraphicsPipeline referenced by a recording frame.");
+            return false;
+        }
+
         std::optional<VulkanGraphicsPipelineResource> resource = m_graphics_pipelines.take(pipeline);
         if (!resource)
         {
@@ -2612,6 +2631,11 @@ namespace kera
             return false;
         }
 
+        if (!descriptorWritable(set_handle))
+        {
+            Logger::getInstance().error("Cannot update a recording or pending Vulkan descriptor set.");
+            return false;
+        }
         VulkanDescriptorSetResource* descriptor_set = m_descriptor_sets.get(set_handle);
         VulkanBufferResource* buffer = m_buffers.get(buffer_handle);
         if (!descriptor_set || !buffer)
@@ -2626,33 +2650,13 @@ namespace kera
             return false;
         }
 
-        std::size_t descriptor_offset = offset;
-        if (buffer->m_ring_slot_size != 0 && buffer->m_ring_slot_stride != 0 && buffer->m_ring_slot_count != 0 &&
-            offset < buffer->m_ring_slot_size * buffer->m_ring_slot_count && offset % buffer->m_ring_slot_size == 0)
+        const auto buffer_info =
+            uniformDescriptorInfo(buffer->m_buffer.getVulkanBuffer(), buffer->m_buffer.getSize(), offset, range);
+        if (buffer_info.range == 0)
         {
-            const std::size_t ring_slot = offset / buffer->m_ring_slot_size;
-            descriptor_offset = ring_slot * buffer->m_ring_slot_stride;
-        }
-
-        const VkDeviceSize buffer_size = buffer->m_buffer.getSize();
-        if (descriptor_offset > buffer_size)
-        {
-            Logger::getInstance().error("Descriptor buffer offset exceeds buffer size.");
+            Logger::getInstance().error("Descriptor buffer offset or range exceeds buffer size.");
             return false;
         }
-
-        const VkDeviceSize descriptor_range =
-            range == 0 ? buffer_size - static_cast<VkDeviceSize>(descriptor_offset) : static_cast<VkDeviceSize>(range);
-        if (static_cast<VkDeviceSize>(descriptor_offset) + descriptor_range > buffer_size)
-        {
-            Logger::getInstance().error("Descriptor buffer range exceeds buffer size.");
-            return false;
-        }
-
-        VkDescriptorBufferInfo buffer_info{};
-        buffer_info.buffer = buffer->m_buffer.getVulkanBuffer();
-        buffer_info.offset = static_cast<VkDeviceSize>(descriptor_offset);
-        buffer_info.range = descriptor_range;
 
         VkWriteDescriptorSet write{};
         write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -2669,8 +2673,8 @@ namespace kera
             if (reference.m_binding == binding)
             {
                 reference.m_handle = buffer_handle;
-                reference.m_offset = descriptor_offset;
-                reference.m_range = static_cast<std::size_t>(descriptor_range);
+                reference.m_offset = offset;
+                reference.m_range = static_cast<std::size_t>(buffer_info.range);
                 updated_binding = true;
                 break;
             }
@@ -2678,7 +2682,7 @@ namespace kera
         if (!updated_binding)
         {
             descriptor_set->m_buffers.push_back(
-                {binding, buffer_handle, descriptor_offset, static_cast<std::size_t>(descriptor_range)});
+                {binding, buffer_handle, offset, static_cast<std::size_t>(buffer_info.range)});
         }
         return true;
     }
@@ -2692,6 +2696,11 @@ namespace kera
             return false;
         }
 
+        if (!descriptorWritable(set_handle))
+        {
+            Logger::getInstance().error("Cannot update a recording or pending Vulkan descriptor set.");
+            return false;
+        }
         VulkanDescriptorSetResource* descriptor_set = m_descriptor_sets.get(set_handle);
         VulkanTextureResource* texture = m_textures.get(texture_handle);
         if (!descriptor_set || !texture)
@@ -2750,6 +2759,11 @@ namespace kera
             return false;
         }
 
+        if (!descriptorWritable(set_handle))
+        {
+            Logger::getInstance().error("Cannot update a recording or pending Vulkan descriptor set.");
+            return false;
+        }
         VulkanDescriptorSetResource* descriptor_set = m_descriptor_sets.get(set_handle);
         VulkanSamplerResource* sampler = m_samplers.get(sampler_handle);
         if (!descriptor_set || !sampler)
@@ -2854,6 +2868,12 @@ namespace kera
 
     bool VulkanRenderer::destroyDescriptorSet(DescriptorSetHandle set_handle)
     {
+        if (frameResourceUses(set_handle))
+        {
+            Logger::getInstance().error("Cannot destroy a DescriptorSet referenced by a recording frame.");
+            return false;
+        }
+
         VulkanDescriptorSetResource* descriptor_set = m_descriptor_sets.get(set_handle);
         if (!descriptor_set)
         {
@@ -3018,6 +3038,11 @@ namespace kera
 
     FrameHandle VulkanRenderer::beginFrame()
     {
+        if (m_acquisition_blocked)
+        {
+            Logger::getInstance().error("Unreleased Vulkan swapchain acquisition. Reinitialize the renderer.");
+            return {};
+        }
         if (!m_device || !m_swapchain || m_command_buffers.empty() || m_frame_sync_resources.empty())
         {
             Logger::getInstance().error("Renderer frame resources are not initialized.");
@@ -3115,6 +3140,8 @@ namespace kera
             return {};
         }
 
+        // Only a successful submission and presentation can safely recycle the acquired synchronization.
+        m_acquisition_blocked = true;
         if (image_index >= m_images_in_flight.size())
         {
             Logger::getInstance().error("Swapchain image index exceeded in-flight image tracking.");
@@ -3250,7 +3277,6 @@ namespace kera
             return;
         }
 
-        transitionTextureLayout(frame->m_command_buffer, *texture, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         VulkanTextureResource* depth_texture =
             render_target->m_depth_texture.isValid() ? m_textures.get(render_target->m_depth_texture) : nullptr;
         if (render_target->m_depth_texture.isValid() && !depth_texture)
@@ -3258,8 +3284,14 @@ namespace kera
             Logger::getInstance().error("Render target depth texture is invalid.");
             return;
         }
+
+        auto& use = m_frame_sync_resources[frame->m_sync_index].m_resource_use;
+        use.m_textures.push_back(render_target->m_color_texture);
+        transitionTextureLayout(frame->m_command_buffer, *texture, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+
         if (depth_texture)
         {
+            use.m_textures.push_back(render_target->m_depth_texture);
             transitionTextureLayout(frame->m_command_buffer, *depth_texture,
                                     VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
         }
@@ -3856,6 +3888,7 @@ namespace kera
             return;
         }
 
+        m_frame_sync_resources[frame->m_sync_index].m_resource_use.m_pipelines.push_back(pipeline_handle);
         vkCmdBindPipeline(frame->m_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
                           pipeline->m_pipeline.getVulkanPipeline());
         ++m_stats.pipelines_bound_this_frame;
@@ -3879,6 +3912,8 @@ namespace kera
 
         VkBuffer vertex_buffers[] = {buffer->m_buffer.getVulkanBuffer()};
         VkDeviceSize offsets[] = {static_cast<VkDeviceSize>(offset)};
+
+        m_frame_sync_resources[frame->m_sync_index].m_resource_use.m_buffers.push_back(buffer_handle);
         vkCmdBindVertexBuffers(frame->m_command_buffer, slot, 1, vertex_buffers, offsets);
         ++m_stats.vertex_buffers_bound_this_frame;
     }
@@ -3900,6 +3935,8 @@ namespace kera
         }
 
         const VkIndexType index_type = format == EIndexFormat::U_INT32 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
+
+        m_frame_sync_resources[frame->m_sync_index].m_resource_use.m_buffers.push_back(buffer_handle);
         vkCmdBindIndexBuffer(frame->m_command_buffer, buffer->m_buffer.getVulkanBuffer(),
                              static_cast<VkDeviceSize>(offset), index_type);
         ++m_stats.index_buffers_bound_this_frame;
@@ -3963,6 +4000,7 @@ namespace kera
             }
         }
 
+        m_frame_sync_resources[frame->m_sync_index].m_resource_use.m_pipelines.push_back(pipeline_handle);
         vkCmdBindDescriptorSets(frame->m_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                 pipeline->m_pipeline.getPipelineLayout(), set, 1, &descriptor_set->m_descriptor_set, 0,
                                 nullptr);
@@ -4116,6 +4154,7 @@ namespace kera
             return false;
         }
 
+        m_acquisition_blocked = false;
         releaseFrame(frame_handle, sync_index);
         m_current_frame_sync_index =
             (m_current_frame_sync_index + 1) % static_cast<uint32_t>(m_frame_sync_resources.size());
@@ -4864,6 +4903,7 @@ namespace kera
         }
 
         VulkanFrameResourceUse& resource_use = m_frame_sync_resources[sync_index].m_resource_use;
+        resource_use.m_pipelines.clear();
         resource_use.m_buffers.clear();
         resource_use.m_textures.clear();
         resource_use.m_samplers.clear();
@@ -4906,18 +4946,74 @@ namespace kera
         }
     }
 
-    bool VulkanRenderer::frameResourceUses(BufferHandle buffer) const
+    bool VulkanRenderer::frameResourceUses(GraphicsPipelineHandle pipeline) const
     {
-        if (!buffer.isValid())
+        if (!pipeline.isValid())
         {
             return false;
         }
+
         for (uint32_t sync_index = 0; sync_index < m_active_frame_handles.size(); ++sync_index)
         {
             if (!m_active_frame_handles[sync_index].isValid())
             {
                 continue;
             }
+
+            const VulkanFrameSyncResource& frame_sync = m_frame_sync_resources[sync_index];
+            for (const GraphicsPipelineHandle& used_pipeline : frame_sync.m_resource_use.m_pipelines)
+            {
+                if (used_pipeline == pipeline)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    bool VulkanRenderer::descriptorWritable(DescriptorSetHandle set) const
+    {
+        if (frameResourceUses(set))
+        {
+            return false;
+        }
+
+        uint64_t last_use = 0;
+        for (const auto& sync : m_frame_sync_resources)
+        {
+            const auto& sets = sync.m_resource_use.m_descriptor_sets;
+            if (std::find(sets.begin(), sets.end(), set) != sets.end())
+            {
+                last_use = std::max(last_use, sync.m_timeline_value);
+            }
+        }
+
+        if (last_use == 0)
+        {
+            return true;
+        }
+
+        uint64_t completed = 0;
+        const auto result =
+            vkGetSemaphoreCounterValue(m_device->getVulkanDevice(), m_frame_timeline_semaphore, &completed);
+        return result == VK_SUCCESS && completed >= last_use;
+    }
+
+    bool VulkanRenderer::frameResourceUses(BufferHandle buffer) const
+    {
+        if (!buffer.isValid())
+        {
+            return false;
+        }
+
+        for (uint32_t sync_index = 0; sync_index < m_active_frame_handles.size(); ++sync_index)
+        {
+            if (!m_active_frame_handles[sync_index].isValid())
+            {
+                continue;
+            }
+
             const VulkanFrameSyncResource& frame_sync = m_frame_sync_resources[sync_index];
             for (const BufferHandle& used_buffer : frame_sync.m_resource_use.m_buffers)
             {
@@ -4936,12 +5032,14 @@ namespace kera
         {
             return false;
         }
+
         for (uint32_t sync_index = 0; sync_index < m_active_frame_handles.size(); ++sync_index)
         {
             if (!m_active_frame_handles[sync_index].isValid())
             {
                 continue;
             }
+
             const VulkanFrameSyncResource& frame_sync = m_frame_sync_resources[sync_index];
             for (const TextureHandle& used_texture : frame_sync.m_resource_use.m_textures)
             {
@@ -4960,12 +5058,14 @@ namespace kera
         {
             return false;
         }
+
         for (uint32_t sync_index = 0; sync_index < m_active_frame_handles.size(); ++sync_index)
         {
             if (!m_active_frame_handles[sync_index].isValid())
             {
                 continue;
             }
+
             const VulkanFrameSyncResource& frame_sync = m_frame_sync_resources[sync_index];
             for (const SamplerHandle& used_sampler : frame_sync.m_resource_use.m_samplers)
             {
@@ -4984,12 +5084,14 @@ namespace kera
         {
             return false;
         }
+
         for (uint32_t sync_index = 0; sync_index < m_active_frame_handles.size(); ++sync_index)
         {
             if (!m_active_frame_handles[sync_index].isValid())
             {
                 continue;
             }
+
             const VulkanFrameSyncResource& frame_sync = m_frame_sync_resources[sync_index];
             for (const DescriptorSetHandle& used_descriptor_set : frame_sync.m_resource_use.m_descriptor_sets)
             {
@@ -5369,6 +5471,7 @@ namespace kera
         m_images_in_flight.clear();
         m_active_frame_handles.clear();
         m_next_frame_timeline_value = 1;
+        m_acquisition_blocked = false;
         m_last_submitted_timeline_value = 0;
         m_current_frame_sync_index = 0;
     }
@@ -5662,6 +5765,7 @@ namespace kera
         }
 
         m_next_frame_timeline_value = 1;
+        m_acquisition_blocked = false;
         m_last_submitted_timeline_value = 0;
         m_current_frame_sync_index = 0;
         return true;
