@@ -10,37 +10,40 @@ namespace kera
 
     RenderContext::RenderContext(Renderer& renderer, Frame frame) : m_renderer(renderer), m_frame(frame) {}
 
-    void RenderContext::recordBackbuffer(const ClearColorValue& clear_color,
+    bool RenderContext::recordBackbuffer(const ClearColorValue& clear_color,
                                          const std::function<void(RenderPassRecording&)>& draw)
     {
         if (m_rendered_backbuffer)
         {
             sampleLogWarning("RenderContext currently supports one backbuffer pass per frame.");
-            return;
+            return false;
         }
 
-        m_frame.renderPass({.clear_color = clear_color, .clear_depth = 1.0f},
-                           [&](RenderPassRecording& pass)
-                           {
-                               m_rendered_backbuffer = true;
-                               draw(pass);
-                               if (pass)
-                               {
-                                   m_renderer.renderUi(m_frame);
-                               }
-                           });
+        return m_frame.renderPass({.clear_color = clear_color, .clear_depth = 1.0f},
+                                  [&](RenderPassRecording& pass)
+                                  {
+                                      m_rendered_backbuffer = true;
+                                      draw(pass);
+                                      if (pass)
+                                      {
+                                          m_renderer.renderUi(m_frame);
+                                      }
+                                  });
     }
 
-    void RenderContext::recordTexture(RenderTargetHandle target, const ClearColorValue& clear_color,
-                                      const std::function<void(RenderPassRecording&)>& draw)
+    bool RenderContext::recordTexture(RenderTargetHandle target, const ClearColorValue& clear_color,
+                                      const std::function<bool(RenderPassRecording&)>& draw)
     {
         if (!target.isValid())
         {
             sampleLogWarning("recordTexture received an invalid render target.");
-            return;
+            return false;
         }
 
-        m_frame.renderPass(target, {.clear_color = clear_color, .clear_depth = 1.0f}, draw);
+        bool drew = false;
+        const bool recorded = m_frame.renderPass(target, {.clear_color = clear_color, .clear_depth = 1.0f},
+                                                 [&](RenderPassRecording& pass) { drew = draw(pass); });
+        return recorded && drew;
     }
 
 }  // namespace kera

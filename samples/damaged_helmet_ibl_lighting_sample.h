@@ -48,6 +48,19 @@ namespace kera
         ClearColorValue getClearColor() const override;
 
     private:
+        struct RenderResources
+        {
+            TextureHandle scene_texture{};
+            TextureHandle scene_depth_texture{};
+            RenderTargetHandle scene_render_target{};
+            GraphicsPipelineHandle mesh_pipeline{};
+            GraphicsPipelineHandle display_pipeline{};
+            GraphicsPipelineHandle skybox_pipeline{};
+            std::vector<DescriptorSetHandle> mesh_descriptor_sets{};
+            std::vector<DescriptorSetHandle> skybox_descriptor_sets{};
+            DescriptorSetHandle display_descriptor_set{};
+        };
+
         using HelmetUniforms = DamagedHelmetIBLUniforms;
 
         bool createShaderPrograms();
@@ -55,8 +68,14 @@ namespace kera
         bool loadIblEnvironmentResources();
         bool createFullscreenGeometry();
         bool recreateRenderResources(Extent2D extent);
-        bool createPipelinesAndDescriptors();
-        void destroyRenderResources();
+        bool createRenderResources(Extent2D extent, RenderResources& resources);
+        bool createMeshPipeline(RenderResources& resources);
+        bool createDisplayPipeline(RenderResources& resources);
+        bool createSkyboxPipeline(RenderResources& resources);
+        HelmetUniforms frameUniforms() const;
+        void setEnvironmentLighting(HelmetUniforms& uniforms) const;
+        bool drawScene(RenderPassRecording& pass, uint32_t slot);
+        void destroyRenderResources(RenderResources& resources);
         void destroyLoadedResources();
 
         Renderer& m_renderer;
@@ -68,16 +87,8 @@ namespace kera
         VertexBuffer<FullscreenTriangleVertex> m_fullscreen_vertex_buffer;
         IndexBuffer<uint16_t> m_fullscreen_index_buffer;
         UniformBuffer<HelmetUniforms> m_uniform_buffer;
-        TextureHandle m_scene_texture;
-        TextureHandle m_scene_depth_texture;
-        RenderTargetHandle m_scene_render_target;
-        GraphicsPipelineHandle m_mesh_pipeline;
-        GraphicsPipelineHandle m_display_pipeline;
-        GraphicsPipelineHandle m_skybox_pipeline;
-        std::vector<DescriptorSetHandle> m_mesh_descriptor_sets;
-        std::vector<DescriptorSetHandle> m_skybox_descriptor_sets;
-        DescriptorSetHandle m_display_descriptor_set;
-        Extent2D m_render_extent;
+        RenderResources m_resources;
+        Extent2D m_render_extent{};
         float m_elapsed_time = 0.0f;
         float m_initial_yaw_radians = 2.2f;
         uint32_t m_debug_view = 0;

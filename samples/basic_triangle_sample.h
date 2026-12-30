@@ -34,7 +34,6 @@ namespace kera
         VertexBuffer<TriangleVertex> m_vertex_buffer;
         IndexBuffer<uint16_t> m_index_buffer;
         GraphicsPipelineHandle m_pipeline;
-        float m_rotation_angle;
     };
 
 }  // namespace kera

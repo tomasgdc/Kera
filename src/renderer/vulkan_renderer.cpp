@@ -231,11 +231,6 @@ namespace kera
             return false;
         }
 
-        VkPipelineStageFlags2 signalStageForTimelineSubmit(VkPipelineStageFlags2 producer_stage)
-        {
-            return producer_stage == 0 ? VK_PIPELINE_STAGE_2_NONE : producer_stage;
-        }
-
         std::string swapchainFormatName(VkFormat format)
         {
             switch (format)
@@ -4094,6 +4089,7 @@ namespace kera
             return false;
         }
         command_buffer.markSubmitted();
+        m_last_submitted_timeline_value = signal_timeline_value;
         frame_sync.m_timeline_value = signal_timeline_value;
         frame_sync.m_gpu_timing_frame_index = m_stats.frame_index;
         for (VulkanTestAttachmentCapture& capture : m_test_attachment_captures)
@@ -4383,17 +4379,7 @@ namespace kera
 
     uint64_t VulkanRenderer::getLastSubmittedTimelineValue() const
     {
-        uint64_t timeline_value = 0;
-        for (const VulkanFrameSyncResource& frame_sync : m_frame_sync_resources)
-        {
-            timeline_value =
-                timeline_value < frame_sync.m_timeline_value ? frame_sync.m_timeline_value : timeline_value;
-        }
-        for (const uint64_t image_timeline_value : m_images_in_flight)
-        {
-            timeline_value = timeline_value < image_timeline_value ? image_timeline_value : timeline_value;
-        }
-        return timeline_value;
+        return m_last_submitted_timeline_value;
     }
 
     bool VulkanRenderer::submitImmediateCommandBuffer(VkCommandBuffer command_buffer, uint64_t& timeline_value)
@@ -4413,7 +4399,7 @@ namespace kera
         signal_semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
         signal_semaphore_info.semaphore = m_frame_timeline_semaphore;
         signal_semaphore_info.value = timeline_value;
-        signal_semaphore_info.stageMask = signalStageForTimelineSubmit(VK_PIPELINE_STAGE_2_TRANSFER_BIT);
+        signal_semaphore_info.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 
         VkSubmitInfo2 submit_info{};
         submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
@@ -4421,7 +4407,15 @@ namespace kera
         submit_info.pCommandBufferInfos = &command_buffer_info;
         submit_info.signalSemaphoreInfoCount = 1;
         submit_info.pSignalSemaphoreInfos = &signal_semaphore_info;
-        return vkQueueSubmit2(m_device->getGraphicsQueue(), 1, &submit_info, VK_NULL_HANDLE) == VK_SUCCESS;
+        const auto result = vkQueueSubmit2(m_device->getGraphicsQueue(), 1, &submit_info, VK_NULL_HANDLE);
+        if (result != VK_SUCCESS)
+        {
+            return false;
+        }
+
+        // A resource can still be in use by an upload even if no frame has referenced it.
+        m_last_submitted_timeline_value = timeline_value;
+        return true;
     }
 
     Buffer VulkanRenderer::acquireStagingBuffer(VkDeviceSize size)
@@ -5375,6 +5369,7 @@ namespace kera
         m_images_in_flight.clear();
         m_active_frame_handles.clear();
         m_next_frame_timeline_value = 1;
+        m_last_submitted_timeline_value = 0;
         m_current_frame_sync_index = 0;
     }
 
@@ -5667,6 +5662,7 @@ namespace kera
         }
 
         m_next_frame_timeline_value = 1;
+        m_last_submitted_timeline_value = 0;
         m_current_frame_sync_index = 0;
         return true;
     }

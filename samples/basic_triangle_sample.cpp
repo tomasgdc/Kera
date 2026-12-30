@@ -6,7 +6,6 @@
 #include "render_context.h"
 #include "sample_utils.h"
 
-#include <cstddef>
 #include <vector>
 
 namespace kera
@@ -19,10 +18,7 @@ namespace kera
         }  // namespace basicTriangleShader
     }  // namespace
 
-    BasicTriangleSample::BasicTriangleSample(Renderer& renderer)
-        : Sample("Basic Triangle"), m_renderer(renderer), m_rotation_angle(0.0f)
-    {
-    }
+    BasicTriangleSample::BasicTriangleSample(Renderer& renderer) : Sample("Basic Triangle"), m_renderer(renderer) {}
 
     void BasicTriangleSample::initialize()
     {
@@ -66,13 +62,13 @@ namespace kera
 
     bool BasicTriangleSample::createGeometry()
     {
-        std::vector<TriangleVertex> vertices = {
-            {{-0.5f, -0.5f, 0.0f}, {1.0f, 0.0f, 0.0f}},
-            {{0.5f, -0.5f, 0.0f}, {0.0f, 1.0f, 0.0f}},
-            {{0.0f, 0.5f, 0.0f}, {0.0f, 0.0f, 1.0f}},
+        const std::vector<TriangleVertex> vertices = {
+            {.position = {-0.5f, -0.5f, 0.0f}, .color = {1.0f, 0.0f, 0.0f}},
+            {.position = {0.5f, -0.5f, 0.0f}, .color = {0.0f, 1.0f, 0.0f}},
+            {.position = {0.0f, 0.5f, 0.0f}, .color = {0.0f, 0.0f, 1.0f}},
         };
 
-        std::vector<uint16_t> indices = {0, 1, 2};
+        const std::vector<uint16_t> indices = {0, 1, 2};
 
         m_vertex_buffer = m_renderer.createVertexBuffer(vertices);
 
@@ -105,13 +101,9 @@ namespace kera
         return true;
     }
 
-    void BasicTriangleSample::update(float delta_time)
+    void BasicTriangleSample::update(float)
     {
-        m_rotation_angle += delta_time * 45.0f;
-        if (m_rotation_angle >= 360.0f)
-        {
-            m_rotation_angle -= 360.0f;
-        }
+        // The triangle is static: its positions and colours are uploaded once during initialization.
     }
 
     void BasicTriangleSample::render(RenderContext& context)

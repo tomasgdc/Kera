@@ -554,6 +554,7 @@ namespace kera
         std::vector<FrameHandle> m_active_frame_handles;
         VkSemaphore m_frame_timeline_semaphore = VK_NULL_HANDLE;
         uint64_t m_next_frame_timeline_value = 1;
+        uint64_t m_last_submitted_timeline_value = 0;
         uint32_t m_current_frame_sync_index = 0;
         double m_gpu_timestamp_period_ns = 0.0;
         uint32_t m_gpu_timestamp_valid_bits = 0;

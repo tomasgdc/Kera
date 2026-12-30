@@ -141,6 +141,24 @@ TEST(KeraRendererPublicApi, RejectsOverflowWithoutPublishingPartialLayouts)
     EXPECT_EQ(overflow.view().field_count, 0u);
 }
 
+TEST(KeraRendererPublicApi, RejectsOutOfBoundsCountsInManualVertexLayouts)
+{
+    using Layout = kera::VertexInputLayout;
+    const Layout too_many_bindings{.binding_count = Layout::kMaxBindings + 1};
+    const Layout too_many_fields{.field_count = Layout::kMaxFields + 1};
+
+    EXPECT_FALSE(too_many_bindings);
+    EXPECT_FALSE(too_many_fields.only("position"));
+    const auto binding_report = too_many_bindings.validationReport();
+    ASSERT_EQ(binding_report.issue_count, 1u);
+    EXPECT_STREQ(binding_report.issues[0].message.data, "Vertex binding capacity exceeded.");
+    const auto field_report = too_many_fields.validationReport();
+    ASSERT_EQ(field_report.issue_count, 1u);
+    EXPECT_STREQ(field_report.issues[0].message.data, "Vertex field capacity exceeded.");
+    EXPECT_EQ(too_many_bindings.view().bindings[0].stride, 0u);
+    EXPECT_EQ(too_many_fields.view().field_count, 0u);
+}
+
 TEST(KeraRendererPublicApi, FailedSelectionNeverReachesAnInputlessPipeline)
 {
     int calls = 0;
@@ -440,6 +458,12 @@ TEST(KeraRendererPublicApi, AttachmentRendererHelpersRespectTruncatedCoreTable)
     truncated.destroy = +[](KeraRenderer*) {};
     truncated.struct_size = KERA_RENDERER_API_V1_SIZE_THROUGH(destroy_ibl_environment);
     kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(static_cast<uintptr_t>(1u)), &truncated);
+    const auto checked = renderer.createAttachmentPipeline({
+        .shader_program = {1, 1},
+        .color_formats = {kera::ETextureFormat::RGBA8},
+    });
+    ASSERT_FALSE(checked);
+    EXPECT_EQ(checked.error().code(), kera::ErrorCode::UNSUPPORTED);
     KeraAttachmentError error{};
     const KeraAttachmentTextureDesc texture_desc{
         .struct_size = sizeof(KeraAttachmentTextureDesc),
@@ -463,6 +487,193 @@ TEST(KeraRendererPublicApi, AttachmentRendererHelpersRespectTruncatedCoreTable)
     EXPECT_FALSE(renderer.beginAttachmentRendering({}, rendering_desc, &error));
     EXPECT_FALSE(renderer.endAttachmentRendering({}, &error));
     EXPECT_FALSE(renderer.resolveAttachmentTexture({}, {}, {}, &error));
+}
+
+TEST(KeraRendererPublicApi, CheckedAttachmentPipelineForwardsOwnedFormatsAndState)
+{
+    using Format = kera::ETextureFormat;
+    int calls = 0;
+    KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
+    api.struct_size = sizeof(api);
+    api.destroy = +[](KeraRenderer*) {};
+    api.create_attachment_graphics_pipeline =
+        +[](KeraRenderer* renderer, const KeraAttachmentGraphicsPipelineDesc* desc, KeraAttachmentError*)
+    {
+        ++*reinterpret_cast<int*>(renderer);
+        EXPECT_EQ(desc->struct_size, sizeof(*desc));
+        EXPECT_EQ(desc->shader_program.index, 7);
+        EXPECT_EQ(desc->color_format_count, 4u);
+        if (desc->color_format_count == 4 && desc->color_formats)
+        {
+            EXPECT_EQ(desc->color_formats[0], KERA_TEXTURE_FORMAT_RGBA8_SRGB);
+            EXPECT_EQ(desc->color_formats[1], KERA_TEXTURE_FORMAT_B10G11R11_UFLOAT);
+            EXPECT_EQ(desc->color_formats[2], KERA_TEXTURE_FORMAT_RGBA8);
+            EXPECT_EQ(desc->color_formats[3], KERA_TEXTURE_FORMAT_RGBA8_SRGB);
+        }
+        else
+        {
+            ADD_FAILURE() << "Missing color formats";
+        }
+        EXPECT_EQ(desc->has_depth_attachment, 0);
+        EXPECT_EQ(desc->sample_count, KERA_ATTACHMENT_SAMPLE_COUNT_1);
+        EXPECT_EQ(desc->topology, KERA_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+        EXPECT_EQ(desc->cull_mode, KERA_CULL_MODE_BACK);
+        EXPECT_EQ(desc->front_face, KERA_FRONT_FACE_CLOCKWISE);
+        EXPECT_EQ(desc->blend_mode, KERA_BLEND_MODE_OPAQUE);
+        EXPECT_EQ(desc->depth_test, 0);
+        EXPECT_EQ(desc->depth_write, 0);
+        return KeraGraphicsPipelineHandle{9, 1};
+    };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&calls), &api);
+    kera::AttachmentPipelineCreateDesc desc{
+        .shader_program = {7, 1},
+        .color_formats = {Format::RGB_A8_SRGB, Format::B10_G11_R11_UFLOAT, Format::RGBA8, Format::RGB_A8_SRGB},
+    };
+    const auto copy = desc;
+    desc.color_formats = {Format::RGBA8};
+    const auto pipeline = renderer.createAttachmentPipeline(copy);
+    ASSERT_TRUE(pipeline);
+    EXPECT_EQ(pipeline.value().index, 9);
+    EXPECT_EQ(calls, 1);
+}
+
+TEST(KeraRendererPublicApi, CheckedAttachmentPipelinePreservesDepthOnlyVertexSubset)
+{
+    int calls = 0;
+    KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
+    api.struct_size = sizeof(api);
+    api.destroy = +[](KeraRenderer*) {};
+    api.create_attachment_graphics_pipeline =
+        +[](KeraRenderer* renderer, const KeraAttachmentGraphicsPipelineDesc* desc, KeraAttachmentError*)
+    {
+        ++*reinterpret_cast<int*>(renderer);
+        EXPECT_EQ(desc->color_format_count, 0u);
+        EXPECT_EQ(desc->color_formats, nullptr);
+        EXPECT_EQ(desc->has_depth_attachment, 1);
+        EXPECT_EQ(desc->depth_format, KERA_TEXTURE_FORMAT_DEPTH32);
+        EXPECT_EQ(desc->sample_count, KERA_ATTACHMENT_SAMPLE_COUNT_4);
+        EXPECT_EQ(desc->cull_mode, KERA_CULL_MODE_NONE);
+        EXPECT_EQ(desc->front_face, KERA_FRONT_FACE_COUNTER_CLOCKWISE);
+        EXPECT_EQ(desc->depth_test, 1);
+        EXPECT_EQ(desc->depth_write, 1);
+        EXPECT_STREQ(desc->debug_name.data, "shadow");
+        EXPECT_EQ(desc->vertex_input.field_count, 1u);
+        EXPECT_EQ(desc->vertex_input.binding_count, 1u);
+        if (desc->vertex_input.field_count && desc->vertex_input.binding_count)
+        {
+            EXPECT_STREQ(desc->vertex_input.fields[0].field_name.data, "position");
+            EXPECT_EQ(desc->vertex_input.bindings[0].stride, sizeof(PublicVertex));
+        }
+        return KeraGraphicsPipelineHandle{1, 1};
+    };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&calls), &api);
+    EXPECT_TRUE(renderer.createAttachmentPipeline({
+        .shader_program = {1, 1},
+        .vertex_input = kera::vertexLayout<PublicVertex>().only("position"),
+        .depth_format = kera::ETextureFormat::DEPTH32,
+        .sample_count = KERA_ATTACHMENT_SAMPLE_COUNT_4,
+        .cull_mode = kera::ECullModeKind::NONE,
+        .front_face = kera::EFrontFaceKind::COUNTER_CLOCKWISE,
+        .depth_test = true,
+        .depth_write = true,
+        .debug_name = kera::stringView("shadow"),
+    }));
+    EXPECT_EQ(calls, 1);
+}
+
+TEST(KeraRendererPublicApi, CheckedAttachmentPipelineRejectsInvalidInputsBeforeDispatch)
+{
+    using Format = kera::ETextureFormat;
+    int calls = 0;
+    KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
+    api.struct_size = sizeof(api);
+    api.destroy = +[](KeraRenderer*) {};
+    api.create_attachment_graphics_pipeline =
+        +[](KeraRenderer* renderer, const KeraAttachmentGraphicsPipelineDesc*, KeraAttachmentError*)
+    {
+        ++*reinterpret_cast<int*>(renderer);
+        return KeraGraphicsPipelineHandle{1, 1};
+    };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&calls), &api);
+    const auto invalid = renderer.createAttachmentPipeline({.color_formats = {Format::RGBA8}});
+    ASSERT_FALSE(invalid);
+    EXPECT_EQ(invalid.error().code(), kera::ErrorCode::INVALID_HANDLE);
+    const auto mismatch = renderer.createAttachmentPipeline({
+        .shader_program = {1, 1},
+        .vertex_input = kera::vertexLayout<PublicVertex>().only("missing"),
+        .depth_format = Format::DEPTH32,
+    });
+    ASSERT_FALSE(mismatch);
+    EXPECT_EQ(mismatch.error().code(), kera::ErrorCode::VERTEX_LAYOUT_MISMATCH);
+    EXPECT_STREQ(mismatch.error().message(), "Unknown vertex field selection.");
+    const auto overflow = renderer.createAttachmentPipeline({
+        .shader_program = {1, 1},
+        .color_formats = {Format::RGBA8, Format::RGBA8, Format::RGBA8, Format::RGBA8, Format::RGBA8},
+    });
+    ASSERT_FALSE(overflow);
+    EXPECT_EQ(overflow.error().code(), kera::ErrorCode::VALIDATION_FAILED);
+    for (bool test : {false, true})
+    {
+        const auto missing_depth = renderer.createAttachmentPipeline({
+            .shader_program = {1, 1},
+            .color_formats = {Format::RGBA8},
+            .depth_test = test,
+            .depth_write = !test,
+        });
+        ASSERT_FALSE(missing_depth);
+        EXPECT_EQ(missing_depth.error().code(), kera::ErrorCode::VALIDATION_FAILED);
+    }
+    EXPECT_EQ(calls, 0);
+}
+
+TEST(KeraRendererPublicApi, CheckedAttachmentPipelineMapsAndCopiesBorrowedErrors)
+{
+    char message[] = "busy!";
+    KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
+    api.struct_size = sizeof(api);
+    api.destroy = +[](KeraRenderer*) {};
+    api.create_attachment_graphics_pipeline =
+        +[](KeraRenderer* renderer, const KeraAttachmentGraphicsPipelineDesc*, KeraAttachmentError* error)
+    {
+        *error = {KERA_ATTACHMENT_ERROR_RESOURCE_IN_USE, {reinterpret_cast<char*>(renderer), 4}};
+        return KeraGraphicsPipelineHandle{};
+    };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(message), &api);
+    const auto result = renderer.createAttachmentPipeline({
+        .shader_program = {1, 1},
+        .color_formats = {kera::ETextureFormat::RGBA8},
+    });
+    ASSERT_FALSE(result);
+    message[0] = 'X';
+    EXPECT_EQ(result.error().code(), kera::ErrorCode::RESOURCE_IN_USE);
+    EXPECT_STREQ(result.error().message(), "busy");
+}
+
+TEST(KeraRendererPublicApi, CheckedAttachmentPipelineRejectsIncompatibleAbiBeforeDispatch)
+{
+    int calls = 0;
+    KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION + 1;
+    api.struct_size = sizeof(api);
+    api.destroy = +[](KeraRenderer*) {};
+    api.create_attachment_graphics_pipeline =
+        +[](KeraRenderer* renderer, const KeraAttachmentGraphicsPipelineDesc*, KeraAttachmentError*)
+    {
+        ++*reinterpret_cast<int*>(renderer);
+        return KeraGraphicsPipelineHandle{1, 1};
+    };
+    kera::Renderer renderer(reinterpret_cast<KeraRenderer*>(&calls), &api);
+    const auto result = renderer.createAttachmentPipeline({
+        .shader_program = {1, 1},
+        .color_formats = {kera::ETextureFormat::RGBA8},
+    });
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code(), kera::ErrorCode::UNSUPPORTED);
+    EXPECT_EQ(calls, 0);
 }
 
 TEST(KeraRendererPublicApi, CoreAttachmentsValidatePublicDescriptors)
