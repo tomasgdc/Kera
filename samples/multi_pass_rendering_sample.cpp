@@ -1051,7 +1051,7 @@ namespace kera
                                                          const std::vector<BufferHandle>& uniform_buffers,
                                                          TextureHandle shadow_texture)
     {
-        sets.reserve(m_sponza_scene.draw_count * slot_count);
+        sets.reserve(static_cast<size_t>(m_sponza_scene.draw_count) * slot_count);
         for (size_t draw_index = 0; draw_index < m_sponza_scene.draw_count; ++draw_index)
         {
             const KeraGltfLoadedModel& draw = m_sponza_scene.draw_items[draw_index];
@@ -1083,7 +1083,7 @@ namespace kera
     bool MultiPassRenderingSample::createSponzaShadowSets(uint32_t slot_count, GraphicsPipelineHandle pipeline,
                                                           std::vector<DescriptorSetHandle>& sets)
     {
-        sets.reserve(m_sponza_scene.draw_count * slot_count);
+        sets.reserve(static_cast<size_t>(m_sponza_scene.draw_count) * slot_count);
         for (size_t draw_index = 0; draw_index < m_sponza_scene.draw_count; ++draw_index)
         {
             const KeraGltfLoadedModel& draw = m_sponza_scene.draw_items[draw_index];
