@@ -695,8 +695,12 @@ extern "C"
         KeraDescriptorSetHandle (*create_descriptor_set)(KeraRenderer* renderer, KeraGraphicsPipelineHandle pipeline,
                                                          uint32_t set);
         int (*destroy_descriptor_set)(KeraRenderer* renderer, KeraDescriptorSetHandle set);
+
+        /// Rewrite sets only after all recording and pending uses finish.
+        /// Buffer offsets are physical bytes including ring padding. A zero range selects the remaining bytes.
         int (*update_descriptor_buffer)(KeraRenderer* renderer, KeraDescriptorSetHandle set, KeraStringView name,
                                         KeraBufferHandle buffer, size_t offset, size_t range);
+
         int (*update_descriptor_texture)(KeraRenderer* renderer, KeraDescriptorSetHandle set, KeraStringView name,
                                          KeraTextureHandle texture);
         int (*update_descriptor_sampler)(KeraRenderer* renderer, KeraDescriptorSetHandle set, KeraStringView name,

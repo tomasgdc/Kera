@@ -1290,7 +1290,7 @@ namespace
         }
     }
 
-    int validateAttachmentTextureDesc(const KeraAttachmentTextureDesc* desc, KeraAttachmentError* error)
+    int validateAttachmentTextureDesc(const KeraAttachmentTextureDesc* desc, KeraAttachmentError* error) noexcept
     {
         if (!desc || desc->struct_size < sizeof(KeraAttachmentTextureDesc))
         {
@@ -1358,7 +1358,7 @@ namespace
         return 1;
     }
 
-    int validateAttachmentRenderingDesc(const KeraAttachmentRenderingDesc* desc, KeraAttachmentError* error)
+    int validateAttachmentRenderingDesc(const KeraAttachmentRenderingDesc* desc, KeraAttachmentError* error) noexcept
     {
         if (!desc || desc->struct_size < sizeof(KeraAttachmentRenderingDesc))
         {
@@ -1415,7 +1415,7 @@ namespace
     }
 
     int validateAttachmentGraphicsPipelineDesc(const KeraAttachmentGraphicsPipelineDesc* desc,
-                                               KeraAttachmentError* error)
+                                               KeraAttachmentError* error) noexcept
     {
         if (!desc || desc->struct_size < sizeof(KeraAttachmentGraphicsPipelineDesc))
         {
@@ -1581,7 +1581,7 @@ namespace
     }
 
     KeraTextureHandle createAttachmentTexture(KeraRenderer* renderer, const KeraAttachmentTextureDesc* desc,
-                                              KeraAttachmentError* error)
+                                              KeraAttachmentError* error) noexcept
     {
         clearAttachmentError(renderer, error);
         if (!renderer || !renderer->renderer)
@@ -1612,7 +1612,7 @@ namespace
 
     KeraGraphicsPipelineHandle createAttachmentGraphicsPipeline(KeraRenderer* renderer,
                                                                 const KeraAttachmentGraphicsPipelineDesc* desc,
-                                                                KeraAttachmentError* error)
+                                                                KeraAttachmentError* error) noexcept
     {
         clearAttachmentError(renderer, error);
         if (!renderer || !renderer->renderer)
@@ -1643,7 +1643,7 @@ namespace
     }
 
     int beginAttachmentRendering(KeraRenderer* renderer, KeraFrameHandle frame, const KeraAttachmentRenderingDesc* desc,
-                                 KeraAttachmentError* error)
+                                 KeraAttachmentError* error) noexcept
     {
         clearAttachmentError(renderer, error);
         if (!renderer || !renderer->renderer)
@@ -1673,7 +1673,7 @@ namespace
         return 1;
     }
 
-    int endAttachmentRendering(KeraRenderer* renderer, KeraFrameHandle frame, KeraAttachmentError* error)
+    int endAttachmentRendering(KeraRenderer* renderer, KeraFrameHandle frame, KeraAttachmentError* error) noexcept
     {
         clearAttachmentError(renderer, error);
         if (!renderer || !renderer->renderer)
@@ -1694,7 +1694,7 @@ namespace
     }
 
     int resolveAttachmentTexture(KeraRenderer* renderer, KeraFrameHandle frame, KeraTextureHandle source,
-                                 KeraTextureHandle destination, KeraAttachmentError* error)
+                                 KeraTextureHandle destination, KeraAttachmentError* error) noexcept
     {
         clearAttachmentError(renderer, error);
         if (!renderer || !renderer->renderer)

@@ -367,7 +367,14 @@ namespace kera
             {
                 return {};
             }
-            return {&kIssues[static_cast<size_t>(issue) - 1], 1};
+            const auto index = static_cast<size_t>(issue) - 1;
+            if (index >= sizeof(kIssues) / sizeof(kIssues[0]))
+            {
+                static constexpr KeraRendererValidationIssue kUnknown{
+                    stringView("Unknown vertex layout error."), {}, UINT32_MAX, UINT32_MAX};
+                return {&kUnknown, 1};
+            }
+            return {&kIssues[index], 1};
         }
 
         /// @return A C view borrowing this layout's arrays. Invalid layouts carry a zero-stride
@@ -658,12 +665,30 @@ namespace kera
     {
     public:
         Renderer() noexcept = default;
-        Renderer(KeraRenderer* renderer, const KeraRendererApiV1* api) noexcept : m_renderer(renderer), m_api(api) {}
+
+        /// Takes ownership only with a compatible table. The table must remain immutable and outlive this renderer.
+        Renderer(KeraRenderer* renderer, const KeraRendererApiV1* api) noexcept
+        {
+            if (compatible(api))
+            {
+                m_renderer = renderer;
+                m_api = api;
+            }
+        }
 
         static Renderer create(const KeraRendererCreateDesc& desc) noexcept
         {
             const KeraRendererApiV1* api = keraGetRendererApiV1();
-            return api ? Renderer(api->create_renderer(&desc), api) : Renderer{};
+            if (!compatible(api))
+            {
+                return {};
+            }
+
+            if (!api->create_renderer)
+            {
+                return {};
+            }
+            return Renderer(api->create_renderer(&desc), api);
         }
 
         Renderer(const Renderer&) = delete;
@@ -702,7 +727,7 @@ namespace kera
 
         bool isValid() const noexcept
         {
-            return m_renderer && m_api;
+            return m_renderer && compatible(m_api);
         }
 
         KeraRenderer* native() const noexcept
@@ -717,7 +742,7 @@ namespace kera
 
         void destroy() noexcept
         {
-            if (m_api && m_renderer)
+            if (isValid())
             {
                 m_api->destroy(m_renderer);
             }
@@ -1722,6 +1747,16 @@ namespace kera
             }
             return report;
         }
+
+        static bool compatible(const KeraRendererApiV1* api) noexcept
+        {
+            if (!api || api->abi_version != KERA_RENDERER_ABI_VERSION)
+            {
+                return false;
+            }
+            return api->struct_size >= KERA_RENDERER_API_V1_SIZE_THROUGH(destroy_ibl_environment) && api->destroy;
+        }
+
         KeraRenderer* m_renderer = nullptr;
         const KeraRendererApiV1* m_api = nullptr;
     };
@@ -1899,9 +1934,22 @@ namespace kera
         template <BufferElement V, IndexElement I>
         bool draw(const IndexedMesh<V, I>& mesh, uint32_t instances = 1) noexcept
         {
-            return *this && m_frame.m_renderer.m_pipeline.isValid() && mesh.indices.isValid() && mesh.indices.count &&
-                   instances && bindVertexBuffer(mesh.vertices) && bindIndexBuffer(mesh.indices) &&
-                   drawIndexed(mesh.indices.count, instances);
+            if (!*this || !m_frame.m_renderer.m_pipeline.isValid() || !mesh.indices.isValid() || !mesh.indices.count ||
+                !instances)
+            {
+                return false;
+            }
+
+            if (!bindVertexBuffer(mesh.vertices))
+            {
+                return false;
+            }
+
+            if (!bindIndexBuffer(mesh.indices))
+            {
+                return false;
+            }
+            return drawIndexed(mesh.indices.count, instances);
         }
 
     private:
