@@ -104,3 +104,53 @@ Run the [quick tests](VALIDATION.md#default-validation). These three tests check
 The policy tests scan the public headers for forbidden STL patterns and check
 that samples include only public Kera headers. The public API tests exercise
 the C++ wrapper and its calls through the function table.
+
+## Resource lifetimes and descriptor updates
+
+**Set up one descriptor set per ring slot.** For a 128-byte uniform with a
+256-byte stride, the first three offsets are 0, 256 and 512. Do not align them again.
+
+```c
+// sets contains one allocated set per slot. Bind only the element, not its padding.
+const KeraUniformRingBufferInfo info = api->get_uniform_ring_buffer_info(renderer, ring);
+const KeraStringView name = {"camera", 6};
+for (uint32_t slot = 0; slot < info.slot_count; ++slot)
+{
+    const size_t offset = api->get_uniform_ring_buffer_slot_offset(renderer, ring, slot);
+    if (!api->update_descriptor_buffer(renderer, sets[slot], name, ring, offset, info.element_size))
+    {
+        return 0;
+    }
+}
+```
+
+A zero range binds all remaining bytes. The offset must be less than the buffer size.
+
+**During a pass**, bind the set for the acquired frame. Do not rewrite a set
+while a recording frame or pending GPU work references it.
+
+```c
+const uint32_t slot = api->get_uniform_ring_buffer_slot(renderer, ring, frame);
+if (slot >= info.slot_count)
+{
+    return 0;
+}
+api->bind_descriptor_set(renderer, frame, pipeline, 0, sets[slot]);
+```
+
+**After recording**, destroy the sets before their buffer. The backend defers
+physical deletion until GPU use ends.
+
+```c
+for (uint32_t slot = 0; slot < info.slot_count; ++slot)
+{
+    if (!api->destroy_descriptor_set(renderer, sets[slot]))
+    {
+        return 0;
+    }
+}
+return api->destroy_buffer(renderer, ring);
+```
+
+If a failed frame leaves a swapchain image acquired, Kera blocks further
+image acquisition. Destroy and recreate the renderer before continuing.
