@@ -62,7 +62,7 @@ namespace kera
         SampleApplication();
         ~SampleApplication();
 
-        void run(const SampleRunOptions& options = {});
+        bool run(const SampleRunOptions& options = {});
         void addSample(std::unique_ptr<Sample> sample);
         void setActiveSample(int index);
 

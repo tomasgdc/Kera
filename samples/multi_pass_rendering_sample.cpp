@@ -322,6 +322,10 @@ namespace kera
         }
 
         m_initialized = recordFrame(context);
+        if (!m_initialized || m_performance_smoke_failed)
+        {
+            context.markFailed();
+        }
     }
 
     bool MultiPassRenderingSample::recordFrame(RenderContext& context)
@@ -1546,7 +1550,12 @@ namespace kera
             return false;
         }
 
-        if (!destroyAttachmentResources(m_attachment_resources) || !destroyAttachmentPipelines(m_attachment_pipelines))
+        bool retired = destroyAttachmentResources(m_attachment_resources);
+        if (retired)
+        {
+            retired = destroyAttachmentPipelines(m_attachment_pipelines);
+        }
+        if (!retired)
         {
             sampleLogError("Attachment Playground could not retire the prior configuration safely.");
             destroyAttachmentResources(candidate_resources);
@@ -2228,31 +2237,34 @@ namespace kera
         SponzaSceneUniforms scene{};
         SponzaShadowUniforms shadow{};
         setCameraAndLighting(camera_and_light, scene, shadow);
+        const bool compare_shadows = showShadowComparison();
 
         for (uint32_t i = 0; i < m_sponza_scene.draw_count; ++i)
         {
             const auto& draw = m_sponza_scene.draw_items[i];
             setModelTransform(glm::make_mat4(draw.transform), scene, shadow);
             setSurfaceMaterial(draw.material_factors, scene);
-            setShadowMaterial(draw.material_factors, shadow);
-
-            // The comparison camera changes direction, not position or field of view.
-            auto comparison = scene;
-            comparison.view = camera_and_light.comparison_view;
 
             if (!upload(m_sponza_scene_uniform_buffers[i], scene))
             {
                 return false;
             }
-
-            if (!upload(m_sponza_shadow_diagnostic_uniform_buffers[i], comparison))
+            if (compare_shadows)
             {
-                return false;
+                auto comparison = scene;
+                comparison.view = camera_and_light.comparison_view;
+                if (!upload(m_sponza_shadow_diagnostic_uniform_buffers[i], comparison))
+                {
+                    return false;
+                }
             }
-
-            if (!upload(m_sponza_shadow_uniform_buffers[i], shadow))
+            if (m_active_config.shadows_enabled)
             {
-                return false;
+                setShadowMaterial(draw.material_factors, shadow);
+                if (!upload(m_sponza_shadow_uniform_buffers[i], shadow))
+                {
+                    return false;
+                }
             }
         }
         return true;

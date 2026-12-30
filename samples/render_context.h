@@ -23,9 +23,15 @@ namespace kera
         {
             return m_frame;
         }
+
+        void markFailed()
+        {
+            m_failed = true;
+        }
+
         bool hasRenderedBackbuffer() const
         {
-            return m_rendered_backbuffer;
+            return m_rendered_backbuffer && !m_failed;
         }
 
         /// Records the single backbuffer pass for this frame.
@@ -42,6 +48,7 @@ namespace kera
     private:
         Renderer& m_renderer;
         Frame m_frame;
+        bool m_failed = false;
         bool m_rendered_backbuffer = false;
     };
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "kera/renderer/backend/vulkan/layout_utils.h"
+#include "kera/renderer/backend/vulkan/vulkan_renderer.h"
 #include "kera/renderer/command_buffer.h"
 #include "kera/renderer/descriptor_contracts.h"
 #include "kera/renderer/descriptors.h"
@@ -9,9 +10,12 @@
 #include "kera/renderer/validation.h"
 #include "kera/utilities/logger.h"
 
+#include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 
+#include <memory>
 #include <string>
+#include <string_view>
 
 namespace
 {
@@ -144,4 +148,74 @@ TEST(KeraRendererLifecycle, VulkanImageLayoutMasksUseSync2Stages)
               VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
     EXPECT_EQ(kera::vulkanAccessMaskForImageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL),
               VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+
+TEST(KeraRendererLifecycle, UniformDescriptorsPreservePhysicalOffsetsAndRejectOverflow)
+{
+    for (VkDeviceSize offset : {0u, 256u, 512u})
+    {
+        const auto info = kera::uniformDescriptorInfo(VK_NULL_HANDLE, 768, offset, 128);
+        EXPECT_EQ(info.offset, offset);
+        EXPECT_EQ(info.range, 128u);
+    }
+    EXPECT_EQ(kera::uniformDescriptorInfo(VK_NULL_HANDLE, 768, 512, 0).range, 256u);
+    EXPECT_EQ(kera::uniformDescriptorInfo(VK_NULL_HANDLE, 768, 768, 0).range, 0u);
+    EXPECT_EQ(kera::uniformDescriptorInfo(VK_NULL_HANDLE, 768, 256, UINT64_MAX).range, 0u);
+}
+
+TEST(KeraRendererLifecycle, RecordingProtectsBuffersAndFailedSubmissionBlocksAcquisition)
+{
+    const char* enabled = SDL_getenv("KERA_RUN_GPU_SMOKE");
+    if (!enabled || std::string_view(enabled) != "1")
+    {
+        GTEST_SKIP() << "Requires Vulkan GPU smoke tests";
+    }
+    ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
+    const std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
+        SDL_CreateWindow("Kera lifecycle", 128, 128, SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN), SDL_DestroyWindow);
+    ASSERT_NE(window, nullptr);
+    kera::VulkanRenderer renderer;
+    ASSERT_TRUE(renderer.initialize(window.get(), 128, 128));
+    const auto program =
+        renderer.createGraphicsShaderProgram({.path = KERA_SOURCE_DIR "/tests/recording_lifetime.slang"});
+    ASSERT_TRUE(program.isValid());
+    const auto pipeline = renderer.createGraphicsPipeline({}, program);
+    ASSERT_TRUE(pipeline.isValid());
+    const auto set = renderer.createDescriptorSet(pipeline);
+    ASSERT_TRUE(set.isValid());
+    const auto ring = renderer.createUniformRingBuffer(128, 3);
+    ASSERT_TRUE(ring.isValid());
+    const auto info = renderer.getUniformRingBufferInfo(ring);
+    EXPECT_FALSE(renderer.updateDescriptorSet(set, 0u, ring, info.slot_stride * 3, 0));
+    EXPECT_FALSE(renderer.updateDescriptorSet(set, 0u, ring, info.slot_stride, SIZE_MAX));
+    ASSERT_TRUE(renderer.updateDescriptorSet(set, 0u, ring, info.slot_stride, 128));
+    const auto indices = renderer.createBuffer(
+        {.size = 12, .usage = kera::EBufferUsageKind::INDEX, .memory_access = kera::EMemoryAccess::CPU_WRITE});
+    ASSERT_TRUE(indices.isValid());
+    constexpr uint32_t kIndices[] = {0, 1, 2};
+    ASSERT_TRUE(renderer.uploadBuffer(indices, kIndices, sizeof(kIndices)));
+    const auto buffer = renderer.createBuffer({.size = 128, .usage = kera::EBufferUsageKind::VERTEX});
+    ASSERT_TRUE(buffer.isValid());
+    const auto frame = renderer.beginFrame();
+    ASSERT_TRUE(frame.isValid());
+    renderer.beginRenderPass(frame, {});
+    renderer.bindPipeline(frame, pipeline);
+    renderer.bindVertexBuffer(frame, 0, buffer);
+    renderer.bindIndexBuffer(frame, indices, kera::EIndexFormat::U_INT32);
+    renderer.bindDescriptorSet(frame, pipeline, set);
+    renderer.drawIndexed(frame, 3);
+    EXPECT_FALSE(renderer.destroyGraphicsPipeline(pipeline));
+    EXPECT_FALSE(renderer.destroyDescriptorSet(set));
+    EXPECT_FALSE(renderer.updateDescriptorSet(set, 0u, ring, 0, 128));
+    EXPECT_FALSE(renderer.destroyBuffer(indices));
+    EXPECT_FALSE(renderer.destroyBuffer(buffer));
+
+    // An open pass forces rejection after acquisition but before queue submission.
+    EXPECT_FALSE(renderer.endFrame(frame));
+    EXPECT_FALSE(renderer.beginFrame().isValid());
+    EXPECT_TRUE(renderer.destroyBuffer(buffer));
+    EXPECT_TRUE(renderer.destroyBuffer(indices));
+    EXPECT_TRUE(renderer.destroyDescriptorSet(set));
+    EXPECT_TRUE(renderer.destroyGraphicsPipeline(pipeline));
+    renderer.shutdown();
 }

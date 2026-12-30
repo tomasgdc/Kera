@@ -229,6 +229,5 @@ int main(int argc, char* argv[])
     }
 
     kera::SampleApplication app;
-    app.run(options);
-    return EXIT_SUCCESS;
+    return app.run(options) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

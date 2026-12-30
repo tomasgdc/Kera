@@ -288,14 +288,14 @@ namespace kera
         }
     }
 
-    void SampleApplication::run(const SampleRunOptions& options)
+    bool SampleApplication::run(const SampleRunOptions& options)
     {
         sampleLogInfo("Starting Kera Sample Application");
 
         if (!initializeRenderer())
         {
             sampleLogError("Failed to initialize renderer");
-            return;
+            return false;
         }
         if (m_stats_overlay)
         {
@@ -335,7 +335,7 @@ namespace kera
         if (m_samples.empty())
         {
             sampleLogWarning("No samples registered");
-            return;
+            return false;
         }
 
         uint32_t initial_sample_index = options.initial_sample_index;
@@ -348,14 +348,14 @@ namespace kera
             else
             {
                 sampleLogError("Unknown sample id: " + options.initial_sample_id);
-                return;
+                return false;
             }
         }
 
         if (initial_sample_index >= m_samples.size())
         {
             sampleLogError("Requested sample index is out of range: " + std::to_string(initial_sample_index));
-            return;
+            return false;
         }
 
         setActiveSample(static_cast<int>(initial_sample_index));
@@ -366,6 +366,8 @@ namespace kera
         bool resize_smoke_triggered = false;
         bool zero_resize_smoke_triggered = false;
         uint32_t multi_pass_resize_smoke_stage = 0;
+        bool success = true;
+        unsigned acquisition_failures = 0;
         while (!m_window->should_close)
         {
             const auto current_frame_time = std::chrono::steady_clock::now();
@@ -378,6 +380,7 @@ namespace kera
             m_window->processEvents(m_renderer.get(), m_stats_overlay.get(), *this);
             if (m_active_sample_index < 0 || m_active_sample_index >= static_cast<int>(m_samples.size()))
             {
+                success = false;
                 break;
             }
             if (m_window->width <= 0 || m_window->height <= 0)
@@ -391,6 +394,7 @@ namespace kera
                 if (!m_renderer->resize(kResizeSmokeExtent))
                 {
                     sampleLogError("Resize smoke step failed.");
+                    success = false;
                     break;
                 }
                 m_samples[m_active_sample_index]->resize(kResizeSmokeExtent);
@@ -402,6 +406,7 @@ namespace kera
                 if (!m_renderer->resize(kZeroResizeSmokeExtent))
                 {
                     sampleLogError("Zero-size resize smoke step failed.");
+                    success = false;
                     break;
                 }
                 m_samples[m_active_sample_index]->resize(kZeroResizeSmokeExtent);
@@ -435,6 +440,7 @@ namespace kera
                 if (!m_renderer->resize(extent))
                 {
                     sampleLogError("Multi-Pass resize smoke step failed.");
+                    success = false;
                     break;
                 }
                 m_samples[m_active_sample_index]->resize(extent);
@@ -455,6 +461,7 @@ namespace kera
                 if (!recreateSwapchainResources())
                 {
                     sampleLogError("Failed to handle window resize");
+                    success = false;
                     break;
                 }
             }
@@ -479,19 +486,30 @@ namespace kera
             auto frame = m_renderer->beginFrame();
             if (!frame.isValid())
             {
+                // Allow a transient out-of-date swapchain to be recreated.
+                if (++acquisition_failures >= 3)
+                {
+                    sampleLogError("Repeated frame acquisition failure.");
+                    success = false;
+                    break;
+                }
                 continue;
             }
 
+            acquisition_failures = 0;
             RenderContext context(*m_renderer, frame);
             active_sample.render(context);
             if (!context.hasRenderedBackbuffer())
             {
-                context.recordBackbuffer(active_sample.getClearColor(), [](RenderPassRecording&) {});
+                sampleLogError("Sample failed to record the backbuffer.");
+                success = false;
+                break;
             }
 
             if (!frame.submit())
             {
                 sampleLogError("Failed to end frame");
+                success = false;
                 break;
             }
 
@@ -504,6 +522,7 @@ namespace kera
         }
 
         cleanupRenderer();
+        return success;
     }
 
 }  // namespace kera
