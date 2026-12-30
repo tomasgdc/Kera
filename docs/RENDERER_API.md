@@ -128,12 +128,23 @@ before using the handle:
 A `Result<void>` reports success or failure without returning a value.
 
 Use `result.error().code()` to handle errors rather than matching the message text.
-Each error stores up to 511 bytes of diagnostic text plus a null terminator. Slang compilation
-failures include compiler diagnostics. Pipeline creation distinguishes invalid
-programs, missing reflection and vertex layout mismatches. To see all issues,
-[diagnose the layout error](#diagnose-a-layout-error). Older ABI tables
-without checked creation callbacks report `BACKEND_FAILURE` when a backend
-returns an invalid handle without a diagnosis.
+Each error stores up to 511 bytes of diagnostic text plus a null terminator.
+If Slang compilation fails, the message includes the compiler diagnostics.
+
+`createPipeline()` distinguishes between invalid shader programs, missing
+reflection data and vertex layout mismatches. To see all layout issues,
+[diagnose the layout error](#diagnose-a-layout-error). On older runtimes
+without checked creation callbacks, `createPipeline()` reports `BACKEND_FAILURE`
+if the backend returns an invalid handle without explaining why.
+
+For `createAttachmentPipeline()`, the error code depends on where creation fails:
+
+| Error code | Cause |
+| --- | --- |
+| `UNSUPPORTED` | The ABI version is incompatible or the attachment pipeline creation callback is missing. |
+| `VERTEX_LAYOUT_MISMATCH` | The C++ wrapper cannot build a valid vertex layout. |
+| `VALIDATION_FAILED` | The backend detects a mismatch between the vertex layout and the shader inputs. |
+| `BACKEND_FAILURE` | The backend cannot find the shader reflection data. |
 
 The shader and pipeline results contain raw handles. You must destroy the
 pipeline before destroying its shader program. The lower-level methods
