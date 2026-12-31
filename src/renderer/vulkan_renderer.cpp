@@ -15,6 +15,7 @@
 #include "kera/renderer/surface.h"
 #include "kera/renderer/swapchain.h"
 #include "kera/utilities/logger.h"
+#include "vulkan_device_policy.h"
 
 #include <algorithm>
 #include <array>
@@ -948,7 +949,7 @@ namespace kera
 
         const VkFormat ui_color_attachment_format = m_swapchain->getImageFormat();
         ImGui_ImplVulkan_InitInfo init_info{};
-        init_info.ApiVersion = VK_API_VERSION_1_3;
+        init_info.ApiVersion = vulkanPolicy::kApiVersion;
         init_info.Instance = m_instance->getVulkanInstance();
         init_info.PhysicalDevice = m_device->getVulkanPhysicalDevice();
         init_info.Device = m_device->getVulkanDevice();
@@ -2175,11 +2176,9 @@ namespace kera
         sampler_info.addressModeU = toVkAddressMode(desc.address_mode_u);
         sampler_info.addressModeV = toVkAddressMode(desc.address_mode_v);
         sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        VkPhysicalDeviceProperties physical_device_properties{};
-        vkGetPhysicalDeviceProperties(m_device->getVulkanPhysicalDevice(), &physical_device_properties);
-        const float requested_anisotropy = std::max(desc.max_anisotropy, 1.0f);
-        const float max_anisotropy =
-            std::min(requested_anisotropy, physical_device_properties.limits.maxSamplerAnisotropy);
+        const auto& limits = m_physical_device->getProperties().limits;
+        const float limit = m_physical_device->getFeatures().samplerAnisotropy ? limits.maxSamplerAnisotropy : 1.0f;
+        const float max_anisotropy = std::clamp(desc.max_anisotropy, 1.0f, limit);
         sampler_info.anisotropyEnable = max_anisotropy > 1.0f ? VK_TRUE : VK_FALSE;
         sampler_info.maxAnisotropy = max_anisotropy;
         sampler_info.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
