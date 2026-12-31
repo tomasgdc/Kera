@@ -69,7 +69,9 @@ Without a GPU or display, you can still [run the host tests](docs/VALIDATION.md#
 
 ## Run samples
 
-To run the samples, you need a Vulkan 1.3 device and a display.
+The samples require a display and a Vulkan loader and device that both
+support Vulkan 1.3 or later. Kera prefers a discrete GPU but also supports
+integrated graphics.
 
 | Sample | Windows (PowerShell) | Linux (Bash) |
 | --- | --- | --- |
