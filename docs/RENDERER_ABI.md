@@ -17,16 +17,33 @@ interface between the application and the shared library.
 
 ## ABI version
 
-The current renderer ABI is:
+Include `<kera/renderer/abi.h>`. Check the version before reading callbacks.
+These C snippets return `0` on failure. The caller owns cleanup, including
+resources created before a later step fails.
 
 ```c
-#define KERA_RENDERER_ABI_VERSION 1u
+const KeraRendererApiV1* api = keraGetRendererApiV1();
+if (!api || api->abi_version != KERA_RENDERER_ABI_VERSION)
+{
+    return 0;
+}
+
+if (!KERA_RENDERER_API_HAS_MEMBER(api, create_renderer) ||
+    !KERA_RENDERER_API_HAS_MEMBER(api, destroy))
+{
+    return 0;
+}
+
+KeraRenderer* renderer = api->create_renderer(&desc);
+if (!renderer)
+{
+    return 0;
+}
 ```
 
-Call `keraGetRendererApiV1()` and check that the returned pointer is not null
-and that `api->abi_version` matches `KERA_RENDERER_ABI_VERSION`. Before calling
-an optional function, use `KERA_RENDERER_API_HAS_MEMBER(api, member)`. It checks
-both the table size and the function pointer.
+`desc` is a populated `KeraRendererCreateDesc`. The examples below assume a
+valid V1 core table. `KERA_RENDERER_API_HAS_MEMBER` checks both the table's
+byte size and the callback pointer. It does not check the ABI version.
 
 ## ABI types
 
@@ -40,67 +57,192 @@ both the table size and the function pointer.
 
 ## Shader and pipeline errors
 
-The optional `create_graphics_shader_program_checked` and
-`create_graphics_pipeline_checked` callbacks accept a pointer to a
-caller-owned `KeraError`. Check that the callback is available before calling
-it. If the returned handle is invalid, inspect `error.code` and `error.message`.
-The message is a null-terminated copy, so subsequent renderer calls do not
-invalidate it.
+Prefer checked creation. Older runtimes return only a handle. Here `shader`
+is a `KeraGraphicsShaderProgramDesc`.
 
-Older tables provide only the original creation callbacks. These return an
-invalid handle on failure without identifying the cause.
+```c
+KeraError error = {0};
+KeraShaderProgramHandle program;
+if (KERA_RENDERER_API_HAS_MEMBER(api, create_graphics_shader_program_checked))
+{
+    program = api->create_graphics_shader_program_checked(renderer, &shader, &error);
+}
+else
+{
+    program = api->create_graphics_shader_program(renderer, &shader);
+}
+
+if (program.index == -1)
+{
+    fprintf(stderr, "%s\n", error.message[0] ? error.message : "Shader creation failed");
+    return 0;
+}
+```
+
+Include `<stdio.h>` for `fprintf`. Use the same fallback for
+`create_graphics_pipeline_checked` and `create_graphics_pipeline`.
+Only the checked callback populates `error.code`. A legacy call can fail
+even when `error.code` is zero. `KeraError` owns its message;
+`KeraAttachmentError` borrows one until the next attachment call on that renderer.
 
 ## Vertex layout validation
 
-`KeraVertexInputLayout` describes how C++ stores vertex data. `KeraVertexInputBindingDesc`
-specifies buffer slots and strides. `KeraVertexInputFieldDesc` maps each shader field to a
-slot, byte offset and format. Set `parameter_name` only when multiple vertex parameters
-use the same field name. Use `KERA_VERTEX_FORMAT_FLOAT4` for one vector and
-`KERA_VERTEX_FORMAT_FLOAT4X4` for a packed matrix (four locations, 64 bytes).
-The program descriptor specifies the entry points. Kera compiles those stages
-and stores their reflection data. Pipeline creation uses that data to resolve
-vertex locations and derive descriptor set layouts.
+Match the [triangle shader](../samples/shaders/triangle.slang) by field
+name. Use `offsetof` from `<stddef.h>` so the layout includes compiler padding.
 
-For diagnostics before pipeline creation, call `validate_vertex_input_layout` to get a
-`KeraRendererValidationReport`. The `create_graphics_pipeline` callback runs the same
-checks and rejects invalid layouts.
+```c
+typedef struct Vertex
+{
+    float position[3];
+    float color[3];
+} Vertex;
+
+const KeraVertexInputBindingDesc binding = {0, sizeof(Vertex), KERA_VERTEX_INPUT_RATE_VERTEX};
+const KeraVertexInputFieldDesc fields[] = {
+    {.field_name = {"position", 8}, .offset = offsetof(Vertex, position), .format = KERA_VERTEX_FORMAT_FLOAT3},
+    {.field_name = {"color", 5}, .offset = offsetof(Vertex, color), .format = KERA_VERTEX_FORMAT_FLOAT3},
+};
+
+const KeraVertexInputLayout layout = {&binding, 1, fields, 2};
+const KeraRendererValidationReport report = api->validate_vertex_input_layout(renderer, program, layout);
+
+for (size_t i = 0; i < report.issue_count; ++i)
+{
+    keraLog(KERA_LOG_LEVEL_ERROR, report.issues[i].message);
+}
+
+if (report.issue_count != 0)
+{
+    return 0;
+}
+```
+
+Pipeline creation repeats these checks and derives attribute locations and
+descriptor layouts. Set `parameter_name` to disambiguate duplicate field names.
+`KERA_VERTEX_FORMAT_FLOAT4` uses one location; `KERA_VERTEX_FORMAT_FLOAT4X4` uses four (64 bytes).
 
 ## Uniform layout validation
 
-Use `validate_uniform_layout` to check a uniform block against a shader program.
-Use `validate_descriptor_uniform_layout` to check it against a descriptor set
-before writing to that set.
+Raw writes do not validate C types. For the [instanced shader](../samples/shaders/instanced_triangle.slang),
+check the camera block against a specific set before writing:
 
-The program callback searches all sets by binding name. The descriptor
-callback limits the search to the specified set. A layout with no members
-requests a size-only check. Supply member metadata for field-level checks.
+```c
+typedef struct Camera
+{
+    float projection[16];
+    float view[16];
+} Camera;
 
-Keep the member descriptors and their names alive until the callback returns.
-Raw C descriptor writes do not carry C++ type information. Call the validation
-callback explicitly if you need a layout check before writing.
+const KeraStringView camera_name = {"globalParams", 12};
+const KeraUniformLayout camera_layout = {.size = sizeof(Camera)};
+if (KERA_RENDERER_API_HAS_MEMBER(api, validate_descriptor_uniform_layout))
+{
+    const KeraRendererValidationReport report =
+        api->validate_descriptor_uniform_layout(renderer, set, camera_name, camera_layout);
+    if (report.issue_count != 0)
+    {
+        keraLog(KERA_LOG_LEVEL_ERROR, report.issues[0].message);
+        return 0;
+    }
+}
+```
 
-## Lifetime rules
+This skips validation on older runtimes. Otherwise it checks only the total
+size, not the matrix order or offsets. Supply `members` and
+`member_count` for field checks. The optional `validate_uniform_layout`
+searches the entire program instead, so the binding name must be unique.
+
+## Ownership and borrowed data
 
 - Keep the data referenced by borrowed views alive until the call returns.
 - Treat handles as opaque values. Pass them back to the renderer unchanged.
 - Destroy each resource through the renderer that created it.
-- Call `KeraRendererApiV1::destroy` to release the renderer.
+- Call `api->destroy(renderer)` to release the renderer.
 - The renderer owns validation reports. Copy any messages you need before the next
   validation call or before destroying the renderer.
 
+## Uniform rings and descriptor updates
+
+Create the ring with `api->create_uniform_ring_buffer(renderer, sizeof(Camera), 0)`
+to use one slot per frame in flight. With fewer slots, an upload can overwrite
+data the GPU is still reading.
+
+**Allocate one descriptor set per slot.** If you explicitly request three slots
+for a 128-byte uniform with a 256-byte stride, the offsets are 0, 256 and 512
+bytes. Do not align them again.
+
+```c
+// Use the camera_name defined above and one allocated set per slot.
+const KeraUniformRingBufferInfo info = api->get_uniform_ring_buffer_info(renderer, ring);
+if (info.slot_count == 0 || info.element_size != sizeof(Camera))
+{
+    return 0;
+}
+
+for (uint32_t slot = 0; slot < info.slot_count; ++slot)
+{
+    const size_t offset = api->get_uniform_ring_buffer_slot_offset(renderer, ring, slot);
+    if (!api->update_descriptor_buffer(renderer, sets[slot], camera_name, ring, offset, info.element_size))
+    {
+        return 0;
+    }
+}
+```
+
+A zero range binds all remaining bytes. The offset must be less than the buffer size.
+
+**Before opening the pass**, upload a populated `Camera camera` using the
+same acquired frame that selects the descriptor set. Do not rewrite a set
+while recording or pending GPU work references it. If this helper fails,
+the caller still owns the frame and must not acquire another one.
+
+```c
+const uint32_t slot = api->get_uniform_ring_buffer_slot(renderer, ring, frame);
+if (slot >= info.slot_count)
+{
+    return 0;
+}
+if (!api->upload_uniform_ring_buffer(renderer, ring, frame, &camera, sizeof(camera)))
+{
+    return 0;
+}
+```
+
+**Inside the pass**, after binding the pipeline:
+
+```c
+api->bind_descriptor_set(renderer, frame, pipeline, 0, sets[slot]);
+```
+
+**After the last submission**, destroy the sets before their buffer.
+The backend defers physical deletion until GPU use ends.
+
+```c
+for (uint32_t slot = 0; slot < info.slot_count; ++slot)
+{
+    if (!api->destroy_descriptor_set(renderer, sets[slot]))
+    {
+        return 0;
+    }
+}
+return api->destroy_buffer(renderer, ring);
+```
+
+## Frame recovery
+
+If a failed frame leaves a swapchain image acquired, Kera blocks further
+image acquisition. Destroy and recreate the renderer before continuing.
+
 ## Shared library policy
 
-Keep STL types, smart pointers and virtual renderer interfaces out of installed
-headers. Pass data across the shared library boundary using the [ABI types](#abi-types).
+Append new callbacks to `KeraRendererApiV1`. Never reorder fields, change
+existing signatures or renumber enum values. Incompatible changes require
+a new ABI version. Set descriptor `struct_size` fields in bytes where present.
+
+Use the [ABI types](#abi-types) across the library boundary. Keep STL types,
+smart pointers and virtual renderer interfaces out of installed headers.
+Do not let C++ exceptions cross the C boundary.
 
 ## Validation
 
-Run the [quick tests](VALIDATION.md#default-validation). These three tests check the public interface:
-
-- `kera_unit_repo_policy_abi_tests`
-- `kera_unit_renderer_public_api_tests`
-- `kera_unit_repo_policy_sample_api_tests`
-
-The policy tests scan the public headers for forbidden STL patterns and check
-that samples include only public Kera headers. The public API tests exercise
-the C++ wrapper and its calls through the function table.
+Run the [public API, ABI and sample policy checks](VALIDATION.md#ctest-labels).

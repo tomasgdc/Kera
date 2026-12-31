@@ -7,23 +7,22 @@ SPDX-License-Identifier: Apache-2.0
 
 # Register C++ structs
 
-Slang reflection describes the shader. Registration describes your C++ type.
-`KERA_STRUCT` records member names, types, sizes and offsets at compile time.
-It does not upload data, reorder members or add padding.
+`KERA_STRUCT` records C++ field names, types, sizes and offsets at compile time.
+Kera compares that layout with Slang reflection. Registration does not upload,
+reorder or pad your data.
 
 - **Vertices:** register the fields, then [generate a layout](RENDERER_API.md#automatic-vertex-layouts).
-- **Uniforms:** register the struct to enable [field-by-field checks](RENDERER_API.md#uniform-layout-validation).
-  Without registration, Kera checks only the total byte size.
-- **Buffer uploads only:** you do not need to register the struct. Use standard-layout,
-  trivially copyable values.
+- **Uniforms:** register the struct for [field-by-field checks](RENDERER_API.md#uniform-layout-validation).
+  Without registration, uniform validation checks only the total byte size.
+- **Uploads only:** no registration is required.
 
 [Member macros](#choose-a-member-macro) · [Custom types](#shader-type-deduction) ·
 [Arrays and nested structs](#uniform-storage) · [Inspect a registration](#inspect-a-registration)
 
 ## Register a struct
 
-In a shared C++20 header, define the struct first. Put `KERA_STRUCT` outside
-any namespace, before the first use of the registered type.
+Define a standard-layout, trivially copyable struct in a shared C++20 header.
+Register it once at global scope, before using it with Kera.
 
 ```cpp
 #include <kera/struct_layout.h>
@@ -43,16 +42,27 @@ KERA_STRUCT(game::Camera,
 );
 ```
 
-In this **uniform** example, the shader expects `float3 position` and
-`float exposure`. For a [vertex layout](RENDERER_API.md#automatic-vertex-layouts),
-use only supported vertex formats: `float2`, `float3`, `float4` or packed `float4x4`.
+The matching Slang uniform block is:
+
+```slang
+struct Camera
+{
+    float3 position;
+    float exposure;
+};
+ParameterBlock<Camera> camera;
+```
+
+For [vertex layouts](RENDERER_API.md#automatic-vertex-layouts), use `float2`,
+`float3`, `float4` or a packed `float4x4`. A scalar such as `exposure` is not
+a supported vertex attribute.
 
 ## Choose a member macro
 
 | C++ field | Shader field | Registration |
 | --- | --- | --- |
 | `float exposure` | `float exposure` | `KERA_MEMBER(exposure)` |
-| `float light_count` | `float lightCount` | `KERA_MEMBER_AS(light_count, "lightCount")` |
+| `uint32_t light_count` | `uint lightCount` | `KERA_MEMBER_AS(light_count, "lightCount")` |
 | `float color[4]` | `float4 color` | `KERA_VECTOR_MEMBER(color)` |
 | `float weights[4]` | `float weights[4]` | `KERA_MEMBER(weights)` |
 
@@ -60,15 +70,13 @@ use only supported vertex formats: `float2`, `float3`, `float4` or packed `float
 a raw C array of two to four scalars that represents one vector. Use
 `KERA_MEMBER` for a mapped vector type such as `glm::vec4`.
 
-List each shader field once. You can omit C++ padding fields, but their
-bytes still count toward the total size. Use standard-layout, trivially
-copyable structs without bit-fields.
+Register each shader field once, by name. You can omit padding fields from
+the registration, but their bytes still count towards `sizeof`. Do not register bit-fields.
 
 ## Shader type deduction
 
-Kera recognizes `float`, `double`, `int32_t` and `uint32_t`. For custom math types,
-declare the scalar kind, row count and column count once, before registering
-any struct that uses them. You do not need to edit the math library.
+Kera recognises `float`, `double`, `int32_t` and `uint32_t`. Map custom types
+once at global scope, before registering any struct that uses them:
 
 ```cpp
 #include <glm/glm.hpp>
@@ -79,12 +87,10 @@ KERA_SHADER_TYPE(glm::mat4, FLOAT32, 4, 4);
 KERA_MATRIX_STORAGE(glm::mat4, COLUMN_MAJOR, sizeof(glm::vec4));
 ```
 
-The scalar kinds are `FLOAT32`, `FLOAT64`, `INT32` and `UINT32`.
-For a column-major matrix, the stride is the number of bytes from one
-column to the next. For `ROW_MAJOR`, use the distance between rows.
-Uniform validation checks matrix stride and storage order when Slang reports
-them. These declarations describe the existing storage; they do not transpose
-or repack the matrix.
+`KERA_SHADER_TYPE` takes the C++ type, scalar kind (`FLOAT32`, `FLOAT64`,
+`INT32` or `UINT32`), rows and columns. `KERA_MATRIX_STORAGE` describes the
+byte stride between columns (`COLUMN_MAJOR`) or rows (`ROW_MAJOR`). It does not
+transpose or repack the matrix.
 
 A raw `float[4][4]` works as a vertex matrix. For a uniform matrix, use a
 mapped type such as `glm::mat4`; a raw two-dimensional array describes an
@@ -92,8 +98,8 @@ array of arrays to the uniform validator.
 
 ## Uniform storage
 
-Register nested structs **before** the structs that contain them. With the
-GLM mappings above, this example checks all 64 lights using one shared layout:
+Register nested structs first. With the GLM mappings above, register `Light`
+once, then use it as the element type of the array:
 
 ```cpp
 #include <array>
@@ -121,15 +127,30 @@ KERA_STRUCT(LightingUniforms,
 );
 ```
 
-`Light lights[64]` works the same way. For multidimensional arrays, Kera
-checks the length and byte stride of each dimension. For example, consecutive
-elements of `float weights[4]` are 4 bytes apart. If the shader expects a
-16-byte stride, matching the element count alone is not enough.
+`Light lights[64]` works the same way. Validation checks the element layout,
+not the values of 64 lights. Each array dimension must match the shader's
+length and byte stride. For example, `float weights[4]` has a 4-byte stride
+in C++, so it fails validation if the shader expects 16 bytes.
 
-[Validate the block](RENDERER_API.md#uniform-layout-validation) using its
-shader binding name. If the report says `scene.lights[].color`, check
-`Light::color` against the shader's `Light` definition. The offset is
-relative to one light, not the start of the buffer.
+[Validate the block](RENDERER_API.md#uniform-layout-validation) by its shader
+binding name. This example assumes the shader declares `ParameterBlock<LightingUniforms> scene;`.
+
+```cpp
+#include <kera/renderer/api.h>
+
+bool validateLighting(kera::Renderer& renderer, KeraShaderProgramHandle program)
+{
+    const auto report = renderer.validateUniformLayout<LightingUniforms>(program, "scene");
+    for (size_t i = 0; i < report.issue_count; ++i)
+    {
+        keraLog(KERA_LOG_LEVEL_ERROR, report.issues[i].message);
+    }
+    return report.issue_count == 0;
+}
+```
+
+For a `scene.lights[].color` offset mismatch, compare `offsetof(Light, color)`
+with the shader's offset within one light, not within the whole buffer.
 
 ## Inspect a registration
 

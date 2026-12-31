@@ -110,6 +110,10 @@ preconditions where relevant. Use `@param` for units and constraints,
 `@return` for outcomes, and `@note` or `@warning` for limitations. Use `//`
 for implementation details. Update the guides when behaviour changes.
 
+Leave one blank line between consecutive function declarations or definitions.
+If a function has a Doxygen comment, put the blank line before the comment,
+not between the comment and the function.
+
 ## Verification
 
 For C and C++ changes, run these commands from the repository root in PowerShell:

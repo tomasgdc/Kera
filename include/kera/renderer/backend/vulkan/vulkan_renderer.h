@@ -44,6 +44,21 @@ namespace kera
         SlangReflectionMetadata m_reflection;
     };
 
+    /// Describes a uniform buffer region without taking ownership of @p buffer.
+    /// @param capacity Buffer size in bytes.
+    /// @param offset Physical byte offset including any ring slot padding.
+    /// @param range Number of bytes to bind, or zero for all remaining bytes.
+    /// @return A descriptor with the supplied offset, or a zero range for an empty or out-of-bounds region.
+    inline VkDescriptorBufferInfo uniformDescriptorInfo(VkBuffer buffer, VkDeviceSize capacity, VkDeviceSize offset,
+                                                        VkDeviceSize range)
+    {
+        if (offset >= capacity || range > capacity - offset)
+        {
+            return {};
+        }
+        return {.buffer = buffer, .offset = offset, .range = range == 0 ? capacity - offset : range};
+    }
+
     struct VulkanBufferResource
     {
         Buffer m_buffer;
@@ -257,6 +272,8 @@ namespace kera
 
     struct VulkanFrameResourceUse
     {
+        /// Borrowed pipelines used directly or through their layouts when binding descriptor sets.
+        std::vector<GraphicsPipelineHandle> m_pipelines;
         std::vector<BufferHandle> m_buffers;
         std::vector<TextureHandle> m_textures;
         std::vector<SamplerHandle> m_samplers;
@@ -505,6 +522,13 @@ namespace kera
         void clearCompletedFrameResourceUse(uint32_t sync_index);
         void recordDescriptorSetUse(uint32_t sync_index, DescriptorSetHandle descriptor_set_handle,
                                     const VulkanDescriptorSetResource& descriptor_set);
+
+        /// @return Whether an unsubmitted frame references @p pipeline or its layout.
+        bool frameResourceUses(GraphicsPipelineHandle pipeline) const;
+
+        /// @return False if a frame is recording with @p set or GPU completion cannot be confirmed.
+        bool descriptorWritable(DescriptorSetHandle set) const;
+
         bool frameResourceUses(BufferHandle buffer) const;
         bool frameResourceUses(TextureHandle texture) const;
         bool frameResourceUses(SamplerHandle sampler) const;
@@ -554,6 +578,10 @@ namespace kera
         std::vector<FrameHandle> m_active_frame_handles;
         VkSemaphore m_frame_timeline_semaphore = VK_NULL_HANDLE;
         uint64_t m_next_frame_timeline_value = 1;
+
+        /// Set while a swapchain image is held. A failed submission leaves acquisition blocked until reinitialization.
+        bool m_acquisition_blocked = false;
+
         uint64_t m_last_submitted_timeline_value = 0;
         uint32_t m_current_frame_sync_index = 0;
         double m_gpu_timestamp_period_ns = 0.0;

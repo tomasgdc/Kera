@@ -23,8 +23,7 @@ graphics resources. The C++ wrapper destroys the renderer when it goes out of sc
 
 ## How reflection works
 
-When you create a shader program, Kera compiles the Slang stages and stores
-their input and resource declarations. It uses that information at three points:
+Kera uses the compiled Slang declarations at three points:
 
 | When | You supply | Kera does |
 | --- | --- | --- |
@@ -32,9 +31,8 @@ their input and resource declarations. It uses that information at three points:
 | Create a descriptor set | A pipeline and a set index (default: 0) | Allocates a set using the layout derived during pipeline creation |
 | Update a descriptor | A shader variable name and a resource | Resolves the binding, checks the resource kind and writes the descriptor |
 
-Reflection cannot tell Kera how C++ stores your data. [Struct registration](STRUCT_REGISTRATION.md)
-provides the member names, types and byte offsets. It does not allocate buffers,
-upload data or change the order of fields in memory.
+[Struct registration](STRUCT_REGISTRATION.md) supplies the C++ field names,
+types and offsets. It does not change the bytes you upload.
 
 ## Draw a triangle
 
@@ -74,14 +72,14 @@ Use an existing Vulkan-capable SDL window and its drawable size in pixels.
 Run from the repository root or adjust the shader path. The default shader
 entry points are `vertexMain` and `fragmentMain`.
 
-The following examples share a scope and assume that the setup function returns
-`bool`. If a step fails, [release any resources you created](#at-shutdown)
-before returning `false`.
+The snippets show separate stages of a boolean-returning setup routine.
+Keep the renderer and successful handles in application state. If setup
+fails, the caller must [release any remaining resources](#at-shutdown).
 
 ```cpp
 auto renderer = kera::Renderer::create({
     .backend = KERA_GRAPHICS_BACKEND_VULKAN,
-    .sdl_window = sdlWindow,
+    .sdl_window = sdl_window,
     .width = width,
     .height = height,
 });
@@ -115,111 +113,18 @@ if (!created)
 const auto pipeline = *created;
 ```
 
-Use `isValid()` to check the renderer returned by `Renderer::create()`.
-Shader and pipeline creation work differently: `loadShader()`, `createPipeline()`
-and `createAttachmentPipeline()` return a `kera::Result<T>`. Check the result
-before using the handle:
+| Return type | Check first | On success | On failure |
+| --- | --- | --- | --- |
+| Renderer or raw handle | `value.isValid()` | Use the object | Check the renderer log |
+| `Result<T>` | `if (!result)` | `*result` or `result->member` | `result.error().code()` and `.message()` |
+| `Result<void>` | `if (!result)` | Continue | Inspect `result.error()` |
 
-- On success, use `*result` or `result.value()` to access the value, or
-  `result->member` to access a member. To move an owned value out of a result,
-  use `*std::move(result)`.
-- On failure, use `result.error()` to inspect the error.
+Use error codes for decisions. Messages include up to 511 bytes of diagnostics.
+Older runtimes without checked creation report `BACKEND_FAILURE` when no cause
+is available. See [layout diagnostics](#diagnose-a-layout-error) for all mismatches.
 
-A `Result<void>` reports success or failure without returning a value.
-
-Use `result.error().code()` to handle errors rather than matching the message text.
-Each error stores up to 511 bytes of diagnostic text plus a null terminator.
-If Slang compilation fails, the message includes the compiler diagnostics.
-
-`createPipeline()` distinguishes between invalid shader programs, missing
-reflection data and vertex layout mismatches. To see all layout issues,
-[diagnose the layout error](#diagnose-a-layout-error). On older runtimes
-without checked creation callbacks, `createPipeline()` reports `BACKEND_FAILURE`
-if the backend returns an invalid handle without explaining why.
-
-For `createAttachmentPipeline()`, the error code depends on where creation fails:
-
-| Error code | Cause |
-| --- | --- |
-| `UNSUPPORTED` | The ABI version is incompatible or the attachment pipeline creation callback is missing. |
-| `VERTEX_LAYOUT_MISMATCH` | The C++ wrapper cannot build a valid vertex layout. |
-| `VALIDATION_FAILED` | The backend detects a mismatch between the vertex layout and the shader inputs. |
-| `BACKEND_FAILURE` | The backend cannot find the shader reflection data. |
-
-The shader and pipeline results contain raw handles. You must destroy the
-pipeline before destroying its shader program. The lower-level methods
-`shaderFile(path).graphics()` and `createGraphicsPipeline()` return handles directly.
-
-### Create a pipeline for explicit attachments
-
-For a pass with [explicit attachments](RENDERING_FEATURES.md#explicit-attachments),
-specify the attachment formats and sample count instead of a render target.
-The following example assumes that `program` accepts a registered `SceneVertex`
-and that the pass uses one color attachment and one depth attachment:
-
-```cpp
-auto scene = renderer.createAttachmentPipeline({
-    .shader_program = program,
-    .vertex_input = kera::vertexLayout<SceneVertex>(),
-    .color_formats = {kera::ETextureFormat::RGBA8},
-    .depth_format = kera::ETextureFormat::DEPTH32,
-    .depth_test = true,
-    .depth_write = true,
-});
-```
-
-The descriptor owns its vertex layout and stores up to four color formats.
-List the formats in the same order as the pass's color attachments. The sample
-count must also match the pass. It defaults to one sample per pixel.
-
-- **Depth only:** omit `color_formats`.
-- **Color only:** omit `depth_format` and leave depth testing and writing disabled.
-- **Color and depth:** specify both formats. Enable depth testing and writing
-  separately as needed. Setting `depth_format` alone enables neither.
-
-Every pass needs at least one attachment. Choose vertex attributes that match
-the shader, even for a depth-only pass. Topology, culling, front-face winding
-and blending have the same defaults as in `createPipeline()`.
-
-If you provide a debug name, keep its storage alive until the call returns.
-The lower-level `createAttachmentGraphicsPipeline()` method remains available.
-
-### Loading Slang shaders
-
-`loadShader` uses `vertexMain` and `fragmentMain` by default. To use other
-entry points, pass the vertex entry point first, followed by the fragment entry point.
-
-```cpp
-renderer.addShaderSearchDirectory("samples/shaders");
-auto triangle = renderer.loadShader("triangle.slang");
-auto scene = renderer.loadShader("multi_pass.slang", "sceneVertexMain", "sceneFragmentMain");
-```
-
-Check each result before using the program. Kera first checks the path as given. If a relative path doesn't match a file,
-Kera tries each search directory in the order you added it. These directories
-don't affect how Slang resolves imports.
-
-For multiple passes in one file, use `shaderFile` to specify the path once.
-Each `graphics` call creates a separate program. The last argument is an
-optional debug name.
-
-```cpp
-auto source = renderer.shaderFile("multi_pass.slang");
-auto sceneProgram = source.graphics("sceneVertexMain", "sceneFragmentMain", "Scene");
-auto shadowProgram = source.graphics("shadowVertexMain", "shadowFragmentMain", "Shadow");
-```
-
-To name a program without changing its entry points, use
-`renderer.loadShader("triangle.slang", nullptr, nullptr, "Triangle")`.
-For SPIR-V, use `createGraphicsShaderProgram` instead.
-
-- **Lifetime:** `source` borrows the path and renderer. Keep the path string
-  alive and don't move or destroy the renderer while you use `source`.
-- **Errors:** If `loadShader()` fails, read `result.error().message()`. For
-  handles returned by `graphics()`, check `isValid()` and consult the renderer
-  log if the handle is invalid.
-- **Cleanup:** Call `renderer.destroyShaderProgram(program)` once for each
-  valid program after destroying all pipelines that use it.
+A successful result holds a handle, not ownership of the GPU allocation.
+Destroy the pipeline before its shader program.
 
 ### Typed buffers
 
@@ -238,72 +143,60 @@ const uint16_t indices[] = {0, 1, 2};
 
 auto mesh = renderer.createVertexBuffer(vertices);
 auto triangles = renderer.createIndexBuffer(indices);
-```
-
-Check `mesh.isValid()` and `triangles.isValid()`. Both helpers upload immediately
-and accept C arrays, contiguous containers or a pointer plus element count.
-Empty input or a failed upload returns an invalid buffer. Typed index buffers
-select the format from `uint16_t` or `uint32_t`.
-
-### Every frame
-
-After processing events, acquire a frame. If acquisition fails, skip drawing
-and try again on the next iteration. By default, `bindVertexBuffer()` uses
-slot 0, which matches `vertexLayout<Vertex>()`.
-
-```cpp
-if (auto frame = renderer.beginFrame())
+if (!mesh.isValid() || !triangles.isValid())
 {
-    const KeraRenderPassDesc clear{
-        .clear_color = {0.02f, 0.02f, 0.03f, 1.0f},
-        .clear_depth = 1.0f,
-    };
-
-    frame.renderPass(clear, [&](auto& pass)
-    {
-        pass.bindPipeline(pipeline);
-        pass.bindVertexBuffer(mesh);
-        pass.bindIndexBuffer(triangles);
-        pass.drawIndexed(triangles.count);
-    });
-
-    if (!frame.submit())
-    {
-        keraLog(KERA_LOG_LEVEL_ERROR, kera::stringView("Could not submit frame."));
-    }
+    // The caller releases any successfully created resources.
+    return false;
 }
 ```
 
-To render to an offscreen target first, insert the following code inside the
-`if` block, before the backbuffer callback:
+The helpers upload immediately. Pass an array, a contiguous container or a
+pointer and element count. Use `uint16_t` or `uint32_t` indices.
+
+### Every frame
+
+In a frame helper, check the pass, draw and submission separately.
+`renderPass` reports whether the callback ran, not whether the draw succeeded.
 
 ```cpp
-frame.renderPass(target, [&](auto& pass) {
-    pass.bindPipeline(scenePipeline);
-    pass.bindDescriptorSet(descriptors); // set 0, using the current pipeline
-    pass.draw(kera::IndexedMesh{mesh, triangles});
+auto frame = renderer.beginFrame();
+if (!frame)
+{
+    return false;
+}
+
+bool drawn = false;
+const bool recorded = frame.renderPass([&](auto& pass)
+{
+    if (!pass.bindPipeline(pipeline))
+    {
+        return;
+    }
+    drawn = pass.draw(kera::IndexedMesh{mesh, triangles});
 });
+
+if (!recorded)
+{
+    return false;
+}
+
+const bool submitted = frame.submit();
+return drawn && submitted;
 ```
 
-Omit `target` to render to the backbuffer. The default clear depth is 1.
-The pass reference is valid only during the callback. Kera ends the pass
-when the callback returns, including on early returns.
+The Vulkan backbuffer pass clears colour only. An offscreen target with
+depth uses a default depth clear value of 1. Kera ends the pass when the callback
+returns, even on an early return. If a draw fails, the completed clear pass
+can still be submitted, but the helper reports failure. If the callback
+never ran, stop the loop and tear down the renderer instead of submitting
+an incomplete frame.
 
-- **Starting a pass:** Passes cannot overlap. If a pass is already open or
-  the frame or target is invalid, `renderPass()` skips the callback and
-  returns `false`.
-- **Recording commands:** A `true` result from `renderPass()` means the
-  callback ran. Check individual command results to detect invalid calls,
-  such as drawing without first binding a pipeline and an index buffer.
-  These results do not indicate whether the GPU completed the work.
-- **Submitting a frame:** Call `frame.submit()` explicitly. If a pass is
-  still open, submission returns `false`. Submit after the callback returns.
-  Once the backend receives the submission, all copies of the frame become
-  invalid, even if submission fails.
+Do not retain `pass`, overlap passes or move the renderer. Backend submission
+invalidates all frame copies. A successful command means it was forwarded,
+not that the GPU has finished.
 
-Do not move or destroy the renderer while using the frame or its passes.
-You can pass a frame directly to functions that accept a `FrameHandle`,
-such as uniform upload functions.
+Retry a transient resize, not a persistent failure. If an acquired image
+cannot be released, [recreate the renderer](RENDERER_ABI.md#frame-recovery).
 
 The sample splits this work across the [event loop](../samples/samples.cpp),
 [render pass helper](../samples/render_context.cpp) and
@@ -311,9 +204,8 @@ The sample splits this work across the [event loop](../samples/samples.cpp),
 
 ### At shutdown
 
-Release resources once, while the renderer is still alive. Copying a handle
-does not copy its allocation. Keep the SDL window alive until the renderer
-goes out of scope.
+Submit the last frame before releasing its resources. Copies of a handle
+share one allocation. Keep the SDL window alive until the renderer goes out of scope.
 
 ```cpp
 if (pipeline.isValid())
@@ -370,15 +262,10 @@ Use string literals or keep the names alive for the lifetime of the layout.
 
 ### Uniform layout validation
 
-Pipeline creation does not inspect your C++ camera type. To catch mistakes
-at startup, call `validateUniformLayout<Camera>()` after creating the program.
-Typed descriptor writes also check the layout when the renderer supports it.
-
-**Without registration, Kera checks only the total byte size**, including
-padding. Two structs can have the same size but different field offsets.
-
-**Register the camera at global scope.** Map the matrix type once in a
-shared header. Skip the GLM mappings if your project already defines them.
+Register the camera at global scope for field checks. Without registration,
+Kera checks only the total size. Define the GLM mappings once. If you include
+[the sample helpers](../samples/sample_utils.h), omit both GLM macros
+below because that header already defines them.
 
 ```cpp
 #include <glm/glm.hpp>
@@ -410,6 +297,7 @@ auto shader = renderer.loadShader("samples/shaders/instanced_triangle.slang");
 
 if (!shader)
 {
+    keraLog(KERA_LOG_LEVEL_ERROR, kera::stringView(shader.error().message()));
     return false;
 }
 
@@ -428,27 +316,17 @@ if (report.issue_count != 0)
 }
 ```
 
-Program validation searches all descriptor sets, so the binding name must
-be unique across those sets. A typed descriptor write checks only the selected set. Both checks
-support constant buffers and parameter blocks.
+On older runtimes without the validation callback, `validateUniformLayout`
+reports an unavailable check as one issue. Typed writes skip layout validation
+if the descriptor validation callback is absent.
 
-Kera matches registered fields by name, then checks offsets, sizes, scalar types and
-dimensions. Changing registration order does not change the memory layout.
-If names differ, use `KERA_MEMBER_AS(view_matrix, "view")`.
-
-See [struct registration](STRUCT_REGISTRATION.md) for vectors, nested
-structs, array strides and matrix storage.
+Program validation searches all sets. Typed writes validate just the selected
+set when supported. Use [struct registration](STRUCT_REGISTRATION.md) to
+map different field names, for example `KERA_MEMBER_AS(view_matrix, "view")`.
 
 ### Descriptor updates
 
-A descriptor set connects shader variables to resources. The camera buffer
-uses a ring of slots. Allocate enough slots for all frames in flight so a new
-upload does not overwrite data the GPU is still reading. This example uses
-three slots and one descriptor set per slot.
-
-Start with one identity transform so the triangle stays in its original position.
-The layout tells Kera to read one transform per instance. To draw more copies,
-add a transform for each one.
+**At startup**, upload one transform per instance. This one is the identity:
 
 ```cpp
 const InstanceData instances[] = {
@@ -456,66 +334,105 @@ const InstanceData instances[] = {
 };
 
 auto transforms = renderer.createVertexBuffer(instances);
+if (!transforms.isValid())
+{
+    return false;
+}
 ```
 
-**At startup**, create the pipeline with `streams` and allocate the camera
-resources. Check every handle with `isValid()` before use.
+Allocate one set per frame slot. This example assumes at most three frames
+in flight. On failure, the caller releases the sets already created, then
+the buffers, pipeline and program.
 
 ```cpp
-auto pipeline = renderer.createGraphicsPipeline({
+const auto created = renderer.createPipeline({
     .shader_program = program,
     .vertex_input = streams,
     .cull_mode = kera::ECullModeKind::NONE,
 });
 
-constexpr uint32_t slotCount = 3;
-auto camera = renderer.createUniformBuffer<Camera>(slotCount);
-
-KeraDescriptorSetHandle sets[slotCount]{};
-
-for (auto& set : sets)
+if (!created)
 {
-    set = renderer.createDescriptorSet(pipeline);
+    keraLog(KERA_LOG_LEVEL_ERROR, kera::stringView(created.error().message()));
+    return false;
+}
+
+const auto pipeline = *created;
+constexpr uint32_t kSlots = 3;
+
+auto camera = renderer.createUniformBuffer<Camera>(kSlots);
+KeraDescriptorSetHandle sets[kSlots]{};
+
+if (!camera.isValid())
+{
+    return false;
+}
+
+for (uint32_t slot = 0; slot < kSlots; ++slot)
+{
+    sets[slot] = renderer.createDescriptorSet(pipeline);
+    if (!sets[slot].isValid())
+    {
+        return false;
+    }
+
+    auto writer = renderer.updateDescriptors(sets[slot]);
+    writer.uniformSlot("globalParams", camera, slot);
+    if (!writer)
+    {
+        keraLog(KERA_LOG_LEVEL_ERROR, writer.validationReport().issues[0].message);
+        return false;
+    }
 }
 ```
 
-**Every frame**, replace the body of the backbuffer callback with the
-following code. Start with an identity camera. Use the
-same frame for upload and binding so the shader reads the slot just written.
-Inside the pass, bind the mesh and the transform buffer (`transforms`).
-Draw one instance per uploaded transform. If the update fails, skip the draw
-but still submit the frame after the callback returns.
+**Every frame**, replace the triangle callback body. Upload and bind using
+the same frame. Leave `drawn` false on failure so the caller reports it.
 
 ```cpp
 const Camera uniforms{glm::mat4(1.0f), glm::mat4(1.0f)};
 const auto slot = renderer.getUniformRingBufferSlot(camera.handle, frame);
-
-if (slot < slotCount && renderer.uploadUniformBuffer(camera, frame, uniforms))
+if (slot >= kSlots)
 {
-    auto writer = renderer.updateDescriptors(sets[slot], frame);
-    writer.uniform("globalParams", camera);
-
-    if (writer)
-    {
-        pass.bindPipeline(pipeline);
-        pass.bindVertexBuffer(mesh);
-        pass.bindVertexBuffer(transforms, 1);
-        pass.bindIndexBuffer(triangles);
-        pass.bindDescriptorSet(sets[slot]);
-
-        pass.drawIndexed(triangles.count, transforms.count);
-    }
-    else
-    {
-        keraLog(KERA_LOG_LEVEL_ERROR, writer.validationReport().issues[0].message);
-    }
+    return;
 }
+
+if (!renderer.uploadUniformBuffer(camera, frame, uniforms))
+{
+    return;
+}
+
+if (!pass.bindPipeline(pipeline))
+{
+    return;
+}
+
+if (!pass.bindVertexBuffer(transforms, 1))
+{
+    return;
+}
+
+if (!pass.bindDescriptorSet(sets[slot]))
+{
+    return;
+}
+
+drawn = pass.draw(kera::IndexedMesh{mesh, triangles}, transforms.count);
 ```
 
-For shaders with textures, chain `.sampledImage("sceneTexture", texture)`
-and `.sampler("sceneSampler", sampler)` using the shader's variable names.
-To prepare sets ahead of time, use `.uniformSlot("globalParams", camera, slot)`.
-Frameless writes default to offset zero unless you supply an explicit offset.
+**For a textured shader**, write the image and sampler separately to a valid
+set before recording. Never rewrite a set while recording or GPU work uses it.
+
+```cpp
+auto writer = renderer.updateDescriptors(set);
+writer.sampledImage("sceneTexture", texture);
+writer.sampler("sceneSampler", sampler);
+if (!writer)
+{
+    keraLog(KERA_LOG_LEVEL_ERROR, writer.validationReport().issues[0].message);
+    return false;
+}
+```
 
 **At shutdown**, release the extra resources before [triangle cleanup](#at-shutdown).
 On setup failure, release only the resources created so far.
@@ -557,12 +474,109 @@ typed buffer changes how Kera selects the byte offset, even if you specify a typ
 Typed writes bind `sizeof(Camera)` bytes. Kera can reuse a successful layout
 check for the same descriptor set, binding name and C++ type.
 
-If a layout does not match, `if (!writer)` detects the failure. Inspect
-`writer.validationReport()` for details. The writer skips the failed write
-and all subsequent writes in the chain. Earlier writes remain in effect.
+A failed write stops later writes but does not undo earlier ones. Copy
+`writer.validationReport()` messages before the next validation call or
+before the writer goes out of scope.
 
-Copy diagnostics while the writer is alive and before the next validation
-call on the same renderer.
+## Pipeline and shader options
+
+These are alternatives, not extra steps in the triangle setup.
+
+### Create a pipeline for explicit attachments
+
+For a pass with [explicit attachments](RENDERING_FEATURES.md#explicit-attachments),
+specify the attachment formats and sample count instead of a render target.
+The following example assumes that `program` accepts a registered `SceneVertex`
+and that the pass uses one color attachment and one depth attachment:
+
+```cpp
+auto scene = renderer.createAttachmentPipeline({
+    .shader_program = program,
+    .vertex_input = kera::vertexLayout<SceneVertex>(),
+    .color_formats = {kera::ETextureFormat::RGBA8},
+    .depth_format = kera::ETextureFormat::DEPTH32,
+    .depth_test = true,
+    .depth_write = true,
+});
+
+if (!scene)
+{
+    keraLog(KERA_LOG_LEVEL_ERROR, kera::stringView(scene.error().message()));
+    return false;
+}
+const auto attachment_pipeline = *scene;
+```
+
+Match the pass's sample count (default: one) and list up to four colour formats
+in attachment order. For depth only, omit `color_formats`. For colour only,
+omit `depth_format` and leave both depth flags disabled.
+
+| Error | Check |
+| --- | --- |
+| `INVALID_STATE` | Was the renderer created with a compatible ABI? |
+| `UNSUPPORTED` | Does the runtime provide the attachment callback? |
+| `VERTEX_LAYOUT_MISMATCH` | Can the wrapper construct the layout? |
+| `VALIDATION_FAILED` | Do the fields match the shader? |
+| `BACKEND_FAILURE` | Is shader reflection available? |
+
+### Loading Slang shaders
+
+`loadShader` uses `vertexMain` and `fragmentMain` by default. To use other
+entry points, pass the vertex entry point first, followed by the fragment entry point.
+
+```cpp
+if (!renderer.addShaderSearchDirectory("samples/shaders"))
+{
+    return false;
+}
+
+auto triangle = renderer.loadShader("triangle.slang");
+auto scene = renderer.loadShader("multi_pass.slang", "sceneVertexMain", "sceneFragmentMain");
+```
+
+If search directories are unavailable, use explicit paths instead.
+Kera checks the given path first, then each search directory in order.
+Slang imports are unaffected. To load several passes from one file:
+
+```cpp
+auto source = renderer.shaderFile("multi_pass.slang");
+auto scene_program = source.graphics("sceneVertexMain", "sceneFragmentMain", "Scene");
+auto shadow_program = source.graphics("shadowVertexMain", "shadowFragmentMain", "Shadow");
+```
+
+| Task | Example |
+| --- | --- |
+| Name a program with default entry points | `renderer.loadShader("triangle.slang", nullptr, nullptr, "Triangle")` |
+| Check a `loadShader` result | If `!triangle`, read `triangle.error().message()`. |
+| Check a raw `graphics` handle | If `!scene_program.isValid()`, check the renderer log. |
+| Load a SPIR-V file | Set `desc.source` to `kera::EShaderSourceKind::SPIRV_FILE`, then call `renderer.createGraphicsShaderProgram(desc)`. |
+
+The Vulkan backend reads both stages from the same SPIR-V file and uses
+`main` for each stage. This path does not generate Slang reflection data.
+Use Slang for the triangle examples: their non-empty vertex layouts
+require reflected shader inputs.
+
+`source` borrows its path and renderer. Destroy each valid program once,
+after its pipelines.
+
+### Offscreen targets
+
+For an offscreen pass, use a valid target and compatible pipeline before
+the backbuffer pass. Check both flags and submit the frame only once.
+
+```cpp
+bool scene_drawn = false;
+const bool scene_recorded = frame.renderPass(target, [&](auto& pass)
+{
+    if (!pass.bindPipeline(scene_pipeline))
+    {
+        return;
+    }
+    scene_drawn = pass.draw(kera::IndexedMesh{mesh, triangles});
+});
+```
+
+For both passes together, see [Two passes in one frame](RENDERING_FEATURES.md#two-passes-in-one-frame).
 
 ## Vertex layout reference
 

@@ -19,16 +19,21 @@ namespace kera
             return false;
         }
 
-        return m_frame.renderPass({.clear_color = clear_color, .clear_depth = 1.0f},
-                                  [&](RenderPassRecording& pass)
-                                  {
-                                      m_rendered_backbuffer = true;
-                                      draw(pass);
-                                      if (pass)
-                                      {
-                                          m_renderer.renderUi(m_frame);
-                                      }
-                                  });
+        const bool recorded = m_frame.renderPass({.clear_color = clear_color, .clear_depth = 1.0f},
+                                                 [&](RenderPassRecording& pass)
+                                                 {
+                                                     m_rendered_backbuffer = true;
+                                                     draw(pass);
+                                                     if (pass)
+                                                     {
+                                                         m_renderer.renderUi(m_frame);
+                                                     }
+                                                 });
+        if (!recorded)
+        {
+            markFailed();
+        }
+        return recorded;
     }
 
     bool RenderContext::recordTexture(RenderTargetHandle target, const ClearColorValue& clear_color,

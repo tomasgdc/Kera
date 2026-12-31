@@ -163,6 +163,8 @@ TEST(KeraRendererPublicApi, FailedSelectionNeverReachesAnInputlessPipeline)
 {
     int calls = 0;
     KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
+    api.struct_size = sizeof(api);
     api.destroy = +[](KeraRenderer*) {};
     api.validate_vertex_input_layout =
         +[](const KeraRenderer* renderer, KeraShaderProgramHandle, KeraVertexInputLayout layout)
@@ -213,6 +215,8 @@ TEST(KeraRendererPublicApi, TypedGeometryBuffersUploadAndCleanUpOnFailure)
         KeraIndexFormat format{};
     } state;
     KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
+    api.struct_size = sizeof(api);
     api.destroy = +[](KeraRenderer*) {};
     api.create_buffer = +[](KeraRenderer* renderer, const KeraBufferDesc* desc)
     {
@@ -272,6 +276,8 @@ TEST(KeraRendererPublicApi, TypedGeometryBuffersUploadAndCleanUpOnFailure)
 TEST(KeraRendererPublicApi, TypedUniformBuffersUseElementSizeAndSlotCount)
 {
     KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
+    api.struct_size = sizeof(api);
     api.destroy = +[](KeraRenderer*) {};
     api.create_uniform_ring_buffer = +[](KeraRenderer*, size_t size, uint32_t slots)
     {
@@ -294,6 +300,7 @@ TEST(KeraRendererPublicApi, TypedUniformBuffersUseElementSizeAndSlotCount)
 TEST(KeraRendererPublicApi, TypedUniformValidationPrecedesDescriptorWrites)
 {
     KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
     api.struct_size = sizeof(api);
     api.destroy = +[](KeraRenderer*) {};
     api.validate_uniform_layout =
@@ -659,7 +666,7 @@ TEST(KeraRendererPublicApi, CheckedAttachmentPipelineRejectsIncompatibleAbiBefor
     KeraRendererApiV1 api{};
     api.abi_version = KERA_RENDERER_ABI_VERSION + 1;
     api.struct_size = sizeof(api);
-    api.destroy = +[](KeraRenderer*) {};
+    api.destroy = +[](KeraRenderer*) { ADD_FAILURE(); };
     api.create_attachment_graphics_pipeline =
         +[](KeraRenderer* renderer, const KeraAttachmentGraphicsPipelineDesc*, KeraAttachmentError*)
     {
@@ -672,8 +679,16 @@ TEST(KeraRendererPublicApi, CheckedAttachmentPipelineRejectsIncompatibleAbiBefor
         .color_formats = {kera::ETextureFormat::RGBA8},
     });
     ASSERT_FALSE(result);
-    EXPECT_EQ(result.error().code(), kera::ErrorCode::UNSUPPORTED);
+    EXPECT_FALSE(renderer.isValid());
+    EXPECT_EQ(renderer.native(), nullptr);
     EXPECT_EQ(calls, 0);
+}
+
+TEST(KeraRendererPublicApi, UnknownLayoutErrorProducesDiagnostic)
+{
+    kera::VertexInputLayout layout{};
+    layout.error = static_cast<kera::VertexInputLayout::Error>(255);
+    EXPECT_EQ(layout.validationReport().issue_count, 1u);
 }
 
 TEST(KeraRendererPublicApi, CoreAttachmentsValidatePublicDescriptors)
@@ -775,6 +790,7 @@ TEST(KeraRendererPublicApi, FrameUniformUsesAlignedSlotAndCachesOnlyLayoutChecks
         size_t offset = 0;
     } state;
     KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
     api.struct_size = sizeof(api);
     api.destroy = +[](KeraRenderer*) {};
     api.get_uniform_ring_buffer_info =
@@ -832,6 +848,8 @@ TEST(KeraRendererPublicApi, LoadsDefaultAndNamedShaderPasses)
 {
     int calls = 0;
     KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
+    api.struct_size = sizeof(api);
     api.destroy = +[](KeraRenderer*) {};
     api.create_graphics_shader_program = +[](KeraRenderer* renderer, const KeraGraphicsShaderProgramDesc* desc)
     {
@@ -905,6 +923,8 @@ TEST(KeraRendererPublicApi, ResultsSupportMoveOnlyOwnersAndVoid)
 TEST(KeraRendererPublicApi, LegacyCreationDoesNotGuessBackendFailureCauses)
 {
     KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
+    api.struct_size = sizeof(api);
     api.destroy = +[](KeraRenderer*) {};
     api.create_graphics_shader_program =
         +[](KeraRenderer*, const KeraGraphicsShaderProgramDesc*) { return KeraShaderProgramHandle{}; };
@@ -929,6 +949,7 @@ TEST(KeraRendererPublicApi, CheckedCreationPreservesBackendErrorsWithoutPrevalid
     kera::Renderer empty;
     EXPECT_EQ(empty.validateVertexInputLayout({}, {}).issue_count, 1u);
     KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
     api.struct_size = sizeof(api);
     api.destroy = +[](KeraRenderer*) {};
     api.create_graphics_shader_program_checked =
@@ -970,6 +991,8 @@ TEST(KeraRendererPublicApi, MovingSuccessfulResultDestroysOwnerExactlyOnce)
 {
     int destroyed = 0;
     KeraRendererApiV1 api{};
+    api.abi_version = KERA_RENDERER_ABI_VERSION;
+    api.struct_size = sizeof(api);
     api.destroy = +[](KeraRenderer* renderer) { ++*reinterpret_cast<int*>(renderer); };
     {
         auto result =
@@ -998,6 +1021,8 @@ namespace
         static KeraRendererApiV1 makeApi()
         {
             KeraRendererApiV1 api{};
+            api.abi_version = KERA_RENDERER_ABI_VERSION;
+            api.struct_size = sizeof(api);
             api.destroy = [](KeraRenderer*) {};
             api.begin_frame = [](KeraRenderer* r)
             {
