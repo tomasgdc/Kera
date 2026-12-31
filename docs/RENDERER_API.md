@@ -196,7 +196,7 @@ invalidates all frame copies. A successful command means it was forwarded,
 not that the GPU has finished.
 
 Retry a transient resize, not a persistent failure. If an acquired image
-cannot be released, [recreate the renderer](RENDERER_ABI.md#resource-lifetimes-and-descriptor-updates).
+cannot be released, [recreate the renderer](RENDERER_ABI.md#frame-recovery).
 
 The sample splits this work across the [event loop](../samples/samples.cpp),
 [render pass helper](../samples/render_context.cpp) and

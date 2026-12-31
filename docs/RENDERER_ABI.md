@@ -152,7 +152,7 @@ size, not the matrix order or offsets. Supply `members` and
 `member_count` for field checks. The optional `validate_uniform_layout`
 searches the entire program instead, so the binding name must be unique.
 
-## Lifetime rules
+## Ownership and borrowed data
 
 - Keep the data referenced by borrowed views alive until the call returns.
 - Treat handles as opaque values. Pass them back to the renderer unchanged.
@@ -161,10 +161,15 @@ searches the entire program instead, so the binding name must be unique.
 - The renderer owns validation reports. Copy any messages you need before the next
   validation call or before destroying the renderer.
 
-## Resource lifetimes and descriptor updates
+## Uniform rings and descriptor updates
 
-**Set up one descriptor set per ring slot.** For a 128-byte uniform with a
-256-byte stride, the first three offsets are 0, 256 and 512. Do not align them again.
+Create the ring with `api->create_uniform_ring_buffer(renderer, sizeof(Camera), 0)`
+to use one slot per frame in flight. With fewer slots, an upload can overwrite
+data the GPU is still reading.
+
+**Allocate one descriptor set per slot.** If you explicitly request three slots
+for a 128-byte uniform with a 256-byte stride, the offsets are 0, 256 and 512
+bytes. Do not align them again.
 
 ```c
 // Use the camera_name defined above and one allocated set per slot.
@@ -222,6 +227,8 @@ for (uint32_t slot = 0; slot < info.slot_count; ++slot)
 }
 return api->destroy_buffer(renderer, ring);
 ```
+
+## Frame recovery
 
 If a failed frame leaves a swapchain image acquired, Kera blocks further
 image acquisition. Destroy and recreate the renderer before continuing.
