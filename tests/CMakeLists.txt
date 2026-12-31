@@ -53,7 +53,7 @@ function(kera_add_unit_test test_name filter labels)
     )
 endfunction()
 
-kera_add_unit_test(kera_unit_vulkan_device_policy_tests "VulkanDevicePolicy.*" "quick;renderer;vulkan")
+kera_add_unit_test(kera_unit_vulkan_device_policy_tests "VulkanDevicePolicy.*" "quick;renderer")
 kera_add_unit_test(kera_unit_renderer_lifecycle_tests "KeraRendererLifecycle.*" "quick;renderer;command_buffer")
 kera_add_unit_test(kera_unit_reflection_contracts_tests "KeraReflectionContracts.*" "quick;renderer;shader;reflection;descriptor")
 kera_add_unit_test(kera_unit_uniform_metadata_tests "KeraSlangReflectionMetadata.Uniform*" "quick;renderer;shader;reflection")
