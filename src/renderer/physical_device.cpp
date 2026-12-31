@@ -208,7 +208,7 @@ namespace kera
                 Logger::getInstance().info(prefix + "missing graphics or presentation queue");
                 continue;
             }
-            
+
             auto swapchain = querySwapChainSupport(device, surface);
             if (swapchain.formats.empty() || swapchain.present_modes.empty())
             {
