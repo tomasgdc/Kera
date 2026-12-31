@@ -14,15 +14,16 @@ binding numbers in C++.
 
 ## What Slang reflection does
 
-- **Vertex inputs:** When you create a graphics pipeline, Kera matches vertex
-  and instance fields by name, checks their formats and reads attribute
-  locations from the shader.
-- **Uniform buffers:** You can check a C++ type against a shader block at
-  startup. Typed descriptor writes also check the layout. Kera compares field
-  names, types, offsets and sizes for registered structs. For unregistered
-  types, it compares only the total byte size.
-- **Resource bindings:** Kera derives descriptor set layouts from the shader.
-  You supply the uniform buffers, sampled textures and samplers by name.
+- **Vertex inputs:** Kera matches vertex and instance fields by name, checks
+  their formats and assigns the attribute locations declared by the shader.
+- **Uniforms:** Kera checks individual fields in registered structs and only
+  the total size in unregistered types.
+- **Resource bindings:** Kera derives descriptor layouts from the shader so
+  you can bind buffers, textures and samplers by name.
+
+Follow the [triangle walkthrough](docs/RENDERER_API.md#draw-a-triangle) or
+see the [Basic Triangle sample](samples/basic_triangle_sample.cpp) and its
+[event loop](samples/samples.cpp).
 
 ## Documentation
 
@@ -34,39 +35,50 @@ binding numbers in C++.
 
 ## Build Kera
 
-Install Git, CMake 3.25 or later, and the Vulkan SDK. Then install the tools
-for your platform:
+Install Git, Git LFS and the Vulkan SDK. Kera uses Git LFS for sample assets
+and prebuilt Slang binaries. You also need:
 
-- **Windows:** Visual Studio 2026 with the **Desktop development with C++** workload.
-- **Linux:** a C++20 compiler and Ninja.
+- **Windows:** Visual Studio 2026 with the **Desktop development with C++**
+  workload and CMake 4.2 or later for the Visual Studio 2026 generator.
+- **Linux:** CMake 3.25 or later, a C++20 compiler and Ninja.
 
-Clone the repository with its dependencies:
+Enable Git LFS before cloning:
 
 ```bash
+git lfs install
 git clone --recursive https://github.com/tomasgdc/Kera.git
 cd Kera
 ```
 
-Already cloned? Run `git submodule update --init --recursive` from the repository root.
+Already cloned? Run these commands from the repository root:
 
-From the repository root, run the Debug build for your platform:
+```bash
+git lfs install
+git lfs pull
+git submodule update --init --recursive
+```
 
-- **Windows (PowerShell):** `.\build-windows.ps1`
-- **Linux (Bash):** `bash ./build-linux.sh`
+Build the library and samples from the repository root:
 
-Both scripts configure and build the library and samples. Without a GPU or
-display, you can still [run the host tests](docs/VALIDATION.md#default-validation).
+| Platform | Debug build | Release build |
+| --- | --- | --- |
+| Windows (PowerShell) | `.\build-windows.ps1` | `.\build-windows.ps1 -Preset windows-release` |
+| Linux (Bash) | `bash ./build-linux.sh` | `bash ./build-linux.sh linux-release` |
+
+Without a GPU or display, you can still [run the host tests](docs/VALIDATION.md#default-validation).
 
 ## Run samples
 
 To run the samples, you need a Vulkan 1.3 device and a display.
 
-- **Windows (PowerShell):** `.\run-windows-sample.ps1`
-- **Linux (Bash):** `bash ./run-linux-sample.sh`
+| Sample | Windows (PowerShell) | Linux (Bash) |
+| --- | --- | --- |
+| Basic Triangle | `.\run-windows-sample.ps1 -SampleIndex 0` | `bash ./run-linux-sample.sh --sample-index 0` |
+| Attachment Playground | `.\run-windows-sample.ps1` | `bash ./run-linux-sample.sh` |
 
-Both commands open Attachment Playground by default. To choose a sample,
-append `-SampleIndex 0` on Windows or `--sample-index 0` on Linux, replacing
-`0` with an index below. Press **A/D** to switch samples or **F1** to toggle statistics.
+Replace `0` with any index below. Press **A/D** to switch samples or **F1**
+to toggle statistics. For a Release build, append `-Configuration Release`
+on Windows or `--preset linux-release` on Linux.
 
 | Index | Sample | What to look for |
 | --- | --- | --- |
@@ -79,9 +91,6 @@ append `-SampleIndex 0` on Windows or `--sample-index 0` on Linux, replacing
 
 ## Other build options
 
-- **Release:** run `.\build-windows.ps1 -Preset windows-release` or
-  `bash ./build-linux.sh linux-release`. Launch with `-Configuration Release`
-  or `--preset linux-release`, respectively.
 - **Configure only:** run `.\generate-windows-project.ps1` or
   `bash ./generate-linux-project.sh`.
 - **CMake directly:** run `cmake --preset windows-debug` then
@@ -129,5 +138,6 @@ CMakeLists.txt         Build configuration
 Kera-owned source code and documentation are licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for
 project attribution and distribution notes.
 Third-party dependencies and bundled sample assets retain their own licenses.
-See [Damaged Helmet](samples/assets/gltf/DamagedHelmet/ATTRIBUTION.md) and
+See [Sponza](samples/assets/gltf/Sponza/LICENSE.md),
+[Damaged Helmet](samples/assets/gltf/DamagedHelmet/ATTRIBUTION.md) and
 [Autumn Field Pure Sky](samples/assets/ibl/autum_field_puresky/ATTRIBUTION.md) for asset credits.

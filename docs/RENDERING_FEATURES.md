@@ -7,50 +7,95 @@ SPDX-License-Identifier: Apache-2.0
 
 # Rendering features
 
-Use multiple passes when one rendering step needs the output of another.
-For example, render a scene to a texture, then sample that texture to apply
-a fullscreen effect. End the first pass before sampling its output.
-
-**Which API should I use?**
-
-- Use **render targets** for a color texture with optional depth. Start with
-  the two-pass example below.
-- Use [explicit attachments](#explicit-attachments) for depth-only passes,
-  multisampling or control over which contents survive a pass.
-
-| Goal | Start here | Sample |
-| --- | --- | --- |
-| Render offscreen, then display the result | [Two passes](#two-passes-in-one-frame) | [Many Lights](../samples/instanced_triangle_many_lights_sample.cpp) |
-| Apply a grayscale filter | [Post-processing](#post-processing) | [Composite shader](../samples/shaders/multi_pass.slang) |
-| Control visibility and transparency | [Pipeline state](#pipeline-state) | [Damaged Helmet](../samples/damaged_helmet_sample.cpp) |
-| Render a depth map | [Shadows](#depth-only-shadows) | [Attachment Playground](../samples/multi_pass_rendering_sample.cpp) |
-| Smooth edges before post-processing | [MSAA and resolve](#msaa-and-resolve) | [Attachment Playground](../samples/multi_pass_rendering_sample.cpp) |
-| Handle a window size change | [Resize and cleanup](#resize-and-cleanup) | [Sample loop](../samples/samples.cpp) |
-| Measure a pass on the GPU | [GPU timing](#gpu-timing) | [Attachment Playground](../samples/multi_pass_rendering_sample.cpp) |
+Start with the [basic triangle](RENDERER_API.md#draw-a-triangle). Instead of
+drawing it straight to the window, draw it into a texture. A second pass
+displays that texture. You can now change the image without changing the mesh.
 
 ## Two passes in one frame
 
-Keep the renderer, shader program, registered `Vertex`, mesh and index buffer
-from the [triangle guide](RENDERER_API.md#draw-a-triangle). Replace the original
-pipeline and draw commands with two passes:
+```text
+                         scene pass                 fullscreen pass
+vertex + index buffers ───────────────► colour ───────────────────────► backbuffer
+                              └──────► depth (used only in this pass)
+```
 
-1. **Scene pass:** draw the mesh into a color texture. Use depth to determine
-   which surfaces are visible.
-2. **Fullscreen pass:** sample the color texture and display the result in the window.
-   Change the fragment shader to apply an effect without redrawing the mesh.
+| Change the frame | What changes |
+| --- | --- |
+| [Greyscale](#post-processing) | Change only the fullscreen fragment shader. |
+| [Transparency](#draw-a-transparent-surface) | Draw a second mesh before the scene pass ends. |
+| [Shadows](#depth-only-shadows) | Add a depth pass before the scene. |
+| [MSAA](#msaa-and-resolve) | Replace the scene target and resolve its colour before displaying it. |
 
-The remaining sections are independent examples. You can follow them in any order.
+Try these variations **one at a time**. To see shadows and MSAA together,
+[run sample 5](../README.md#run-samples). In
+[Attachment Playground](../samples/multi_pass_rendering_sample.cpp),
+follow `recordFrame` from shadow depth to the final composite.
+
+[Resize and cleanup](#resize-and-cleanup) · [GPU timing](#gpu-timing)
+
+### Record the passes
+
+This is the per-frame code. The [setup below](#create-the-offscreen-target)
+runs once. `scene` draws the mesh into `target`. The texture bound to
+`display_set` is that target's colour output, not its depth texture.
+
+Use this in a helper returning `bool` with an acquired `frame`:
+
+```cpp
+bool scene_drawn = false;
+const bool recorded = frame.renderPass(target, [&](auto& pass)
+{
+    if (!pass.bindPipeline(scene))
+    {
+        return;
+    }
+    scene_drawn = pass.draw(kera::IndexedMesh{mesh, triangles});
+});
+if (!recorded || !scene_drawn)
+{
+    return false;
+}
+
+// The first pass has ended, so its colour texture can now be sampled.
+bool displayed = false;
+const bool composed = frame.renderPass([&](auto& pass)
+{
+    if (!pass.bindPipeline(display))
+    {
+        return;
+    }
+    if (!pass.bindDescriptorSet(display_set))
+    {
+        return;
+    }
+    displayed = pass.draw(kera::IndexedMesh{screen, screen_indices});
+});
+return composed && displayed;
+```
+
+**Expected result:** the same coloured triangle in the same orientation.
+In a [frame capture](VALIDATION.md#capture-a-frame), inspect the offscreen
+colour first. If it looks right but the window is blank, check `display_set`
+and the fullscreen draw.
+
+The caller submits the frame once, after the backbuffer pass succeeds.
+If recording fails before the backbuffer is ready, stop the loop and tear
+down the renderer. Do not submit an incomplete frame or acquire another
+one. See [frame submission](RENDERER_API.md#every-frame).
 
 ### Create the offscreen target
 
-At startup, use the drawable width and height in pixels for both textures.
-Set `render_target` on both textures because the first pass writes to both.
-Only the color texture needs `sampled` because the second pass does not read
-the depth texture.
+Keep the triangle guide's `renderer`, `program`, `mesh` and `triangles`.
+Replace its backbuffer pipeline with the following resources. Use the
+drawable size in pixels and [clean up](#resize-and-cleanup) partial setup on failure.
 
-The setup examples assume that your function returns `bool`. Check each handle
-with `isValid()` before use and [release partial allocations](#resize-and-cleanup)
-if setup fails.
+| Resource | Format | Written by | Read by |
+| --- | --- | --- | --- |
+| `color` | RGBA8 | Scene fragment shader | Fullscreen fragment shader |
+| `depth` | DEPTH32 | Scene depth test | Later fragments in the same scene pass |
+
+<details>
+<summary>Create both textures, the target and the scene pipeline</summary>
 
 ```cpp
 KeraTextureHandle color{};
@@ -58,69 +103,70 @@ KeraTextureHandle depth{};
 KeraRenderTargetHandle target{};
 KeraGraphicsPipelineHandle scene{};
 
-// Keep these handles and the helper in scope for resizing.
-auto createScene = [&](uint32_t width, uint32_t height)
+color = renderer.createTexture({
+    .width = width,
+    .height = height,
+    .format = kera::ETextureFormat::RGBA8,
+    .render_target = true,
+    .sampled = true,
+});
+
+if (!color.isValid())
 {
-    color = renderer.createTexture({
-        .width = width,
-        .height = height,
-        .format = kera::ETextureFormat::RGBA8,
-        .render_target = true,
-        .sampled = true,
-    });
+    return false;
+}
 
-    if (!color.isValid())
-    {
-        return false;
-    }
+depth = renderer.createTexture({
+    .width = width,
+    .height = height,
+    .format = kera::ETextureFormat::DEPTH32,
+    .render_target = true,
+    .sampled = false,
+    .depth_stencil = true,
+});
 
-    depth = renderer.createTexture({
-        .width = width,
-        .height = height,
-        .format = kera::ETextureFormat::DEPTH32,
-        .render_target = true,
-        .sampled = false,
-        .depth_stencil = true,
-    });
+if (!depth.isValid())
+{
+    return false;
+}
 
-    if (!depth.isValid())
-    {
-        return false;
-    }
+target = renderer.createRenderTarget({
+    .color_texture = color,
+    .depth_texture = depth,
+});
 
-    target = renderer.createRenderTarget({
-        .color_texture = color,
-        .depth_texture = depth,
-    });
+if (!target.isValid())
+{
+    return false;
+}
 
-    if (!target.isValid())
-    {
-        return false;
-    }
+scene = renderer.createGraphicsPipeline({
+    .shader_program = program,
+    .vertex_input = kera::vertexLayout<Vertex>(),
+    .render_target = target,
+    .cull_mode = kera::ECullModeKind::NONE,
+    .depth_test = true,
+    .depth_write = true,
+});
 
-    scene = renderer.createGraphicsPipeline({
-        .shader_program = program,
-        .vertex_input = kera::vertexLayout<Vertex>(),
-        .render_target = target,
-        .cull_mode = kera::ECullModeKind::NONE,
-        .depth_test = true,
-        .depth_write = true,
-    });
-
-    return scene.isValid();
-};
-
-if (!createScene(width, height))
+if (!scene.isValid())
 {
     return false;
 }
 ```
 
+</details>
+
 ### Prepare the fullscreen pass
 
-The [composite shader](../samples/shaders/multi_pass.slang) expects a 2D
-position and texture coordinates (UVs). Register this type at global scope,
-next to `Vertex`:
+Draw one oversized triangle. Clipping leaves a rectangle covering the
+viewport. With Kera's positive-height Vulkan viewport, NDC `y = -1` is the
+top edge. Map it to `v = 0` to preserve the offscreen image's orientation.
+
+<details>
+<summary>Register the screen vertex and upload the fullscreen triangle</summary>
+
+Register the type at global scope next to `Vertex`.
 
 ```cpp
 struct ScreenVertex
@@ -135,102 +181,85 @@ KERA_STRUCT(ScreenVertex,
 );
 ```
 
-At startup, upload one triangle large enough to cover the viewport. The GPU
-clips the excess, so the visible area spans UV coordinates from 0 to 1.
-This is the same geometry used by the [sample helpers](../samples/sample_utils.cpp).
+Upload once at startup:
 
 ```cpp
 const ScreenVertex corners[] = {
-    {{-1, -1}, {0,  1}},
-    {{ 3, -1}, {2,  1}},
-    {{-1,  3}, {0, -1}},
+    {{-1, -1}, {0, 0}},
+    {{ 3, -1}, {2, 0}},
+    {{-1,  3}, {0, 2}},
 };
 
 const uint16_t order[] = {0, 1, 2};
 
 auto screen = renderer.createVertexBuffer(corners);
-auto screenIndices = renderer.createIndexBuffer(order);
+auto screen_indices = renderer.createIndexBuffer(order);
 ```
 
-Create the display pipeline using the composite shader entry points.
+</details>
+
+<details>
+<summary>Load the composite shader and create its backbuffer pipeline</summary>
+
+Run from the repository root. Omit `render_target` for the backbuffer.
 
 ```cpp
-auto displayProgram = renderer.createGraphicsShaderProgram({
-    .path = kera::stringView("samples/shaders/multi_pass.slang"),
-    .vertex_entry_point = kera::stringView("compositeVertexMain"),
-    .fragment_entry_point = kera::stringView("compositeFragmentMain"),
-});
+if (!screen.isValid() || !screen_indices.isValid())
+{
+    return false;
+}
 
+const auto composite = renderer.loadShader("samples/shaders/multi_pass.slang",
+                                           "compositeVertexMain", "compositeFragmentMain");
+if (!composite)
+{
+    keraLog(KERA_LOG_LEVEL_ERROR, kera::stringView(composite.error().message()));
+    return false;
+}
+const auto display_program = *composite;
 auto display = renderer.createGraphicsPipeline({
-    .shader_program = displayProgram,
+    .shader_program = display_program,
     .vertex_input = kera::vertexLayout<ScreenVertex>(),
     .cull_mode = kera::ECullModeKind::NONE,
 });
-```
-
-Bind the offscreen color texture and its sampler to the display pipeline.
-
-```cpp
-auto sampler = renderer.createSampler();
-auto displaySet = renderer.createDescriptorSet(display);
-
-auto writer = renderer.updateDescriptors(displaySet);
-writer.sampledImage("sceneTexture", color)
-    .sampler("sceneSampler", sampler);
-
-if (!writer)
+if (!display.isValid())
 {
     return false;
 }
 ```
 
-Omitting `render_target` selects the backbuffer. Bind the **color texture**,
-not the target handle. The names `sceneTexture` and `sceneSampler` come from
-the shader. The path assumes the repository root is the working directory.
+</details>
 
-### Record the passes
-
-Use this in place of the original pass, between a successful `beginFrame()`
-and `endFrame(frame)`. Bind the pipeline and buffers again for the second pass.
+Bind `color` to the name the shader actually reads. Both writes happen at
+setup, not once per draw. Keep the sampler and set alive across frames.
 
 ```cpp
-const KeraRenderPassDesc clear{
-    .clear_color = {0, 0, 0, 1},
-    .clear_depth = 1.0f,
-};
+auto sampler = renderer.createSampler();
+if (!sampler.isValid())
+{
+    return false;
+}
 
-// Pass 1: write the scene to the offscreen target.
-renderer.beginRenderPass(frame, target, clear);
+auto display_set = renderer.createDescriptorSet(display);
+if (!display_set.isValid())
+{
+    return false;
+}
 
-renderer.bindPipeline(frame, scene);
-renderer.bindVertexBuffer(frame, 0, mesh);
-renderer.bindIndexBuffer(frame, triangles);
-
-renderer.drawIndexed(frame, triangles.count);
-
-renderer.endRenderPass(frame);
-
-// Pass 2: read the color texture and write to the backbuffer.
-renderer.beginRenderPass(frame, clear);
-
-renderer.bindPipeline(frame, display);
-renderer.bindDescriptorSet(frame, display, displaySet);
-renderer.bindVertexBuffer(frame, 0, screen);
-renderer.bindIndexBuffer(frame, screenIndices);
-
-renderer.drawIndexed(frame, screenIndices.count);
-
-renderer.endRenderPass(frame);
+auto writer = renderer.updateDescriptors(display_set);
+writer.sampledImage("sceneTexture", color);
+writer.sampler("sceneSampler", sampler);
+if (!writer)
+{
+    keraLog(KERA_LOG_LEVEL_ERROR, writer.validationReport().issues[0].message);
+    return false;
+}
 ```
-
-If only the clear color appears, check the first pass in a
-[frame capture](VALIDATION.md#capture-a-frame). If its output is correct,
-check the texture bound to `sceneTexture` and the fullscreen UVs.
 
 ## Post-processing
 
 A fullscreen effect changes the final image without touching the scene geometry.
-For a grayscale preview, replace `compositeFragmentMain` in a copy of
+For a greyscale preview, replace `compositeFragmentMain` in a copy of
 [multi_pass.slang](../samples/shaders/multi_pass.slang) with this function:
 
 ```slang
@@ -243,20 +272,13 @@ float4 compositeFragmentMain(CompositeVertexOutput input) : SV_Target
 }
 ```
 
-Point `displayProgram` at the copy before creating the display pipeline.
-Keep the same entry points, descriptor names and [second pass](#record-the-passes).
-The weights assume linear RGB. The scene texture stays in color; only the
-displayed image changes. No extra texture or cleanup is needed.
+Change the path passed to `loadShader` to the copy. In a capture the scene
+texture should still be in colour. Only the backbuffer should be grey.
+The luminance weights assume linear RGB.
 
 ## Pipeline state
 
-The **depth test** decides whether a fragment passes the depth comparison.
-**Depth writes** update the stored depth for later draws. **Culling** skips
-triangles based on winding, and **blending** combines a fragment's color with
-the color already in the target.
-
-Choose these settings at pipeline creation. The following are starting points,
-not requirements:
+Choose the depth, culling and blending settings when creating the pipeline.
 
 | Draw | Depth test / write | Culling | Blending |
 | --- | --- | --- | --- |
@@ -278,22 +300,27 @@ float4 fragmentMain(float3 fragColor : COLOR) : SV_Target
 }
 ```
 
-At setup, create a second pipeline for the same offscreen target. The depth
-test hides fragments behind opaque objects. Disabling depth writes lets
-later transparent objects blend with the existing image.
+Draw the opaque mesh first. Then keep the depth test on but turn depth
+writes off for the transparent mesh. Its shader returns straight RGB;
+the blend stage applies the 0.5 alpha.
+
+<details>
+<summary>Create the alpha-blended pipeline and a larger triangle at depth 0.2</summary>
 
 ```cpp
-auto glassProgram = renderer.createGraphicsShaderProgram({
+auto glass_program = renderer.createGraphicsShaderProgram({
     .path = kera::stringView("samples/shaders/transparent.slang"),
+    .vertex_entry_point = kera::stringView("vertexMain"),
+    .fragment_entry_point = kera::stringView("fragmentMain"),
 });
 
-if (!glassProgram.isValid())
+if (!glass_program.isValid())
 {
     return false;
 }
 
 auto glass = renderer.createGraphicsPipeline({
-    .shader_program = glassProgram,
+    .shader_program = glass_program,
     .vertex_input = kera::vertexLayout<Vertex>(),
     .render_target = target,
     .cull_mode = kera::ECullModeKind::NONE,
@@ -308,8 +335,6 @@ if (!glass.isValid())
 }
 ```
 
-Upload the transparent triangle once, alongside the opaque mesh.
-
 ```cpp
 const Vertex overlay[] = {
     {{-0.9f, -0.8f, 0.2f}, {0, 1, 1}},
@@ -317,36 +342,36 @@ const Vertex overlay[] = {
     {{ 0.0f,  0.9f, 0.2f}, {0, 1, 1}},
 };
 
-auto glassMesh = renderer.createVertexBuffer(overlay);
+auto glass_mesh = renderer.createVertexBuffer(overlay);
 
-if (!glassMesh.isValid())
+if (!glass_mesh.isValid())
 {
     return false;
 }
 ```
 
-Insert this draw **before the first** `endRenderPass(frame)`. The larger
-triangle sits behind the opaque triangle at depth zero. Its exposed edges
-blend with the background. Reuse the original three indices.
+</details>
+
+Insert this after the opaque draw, **inside the same scene callback**.
+The opaque triangle at depth 0 hides the centre of the larger triangle.
+Its exposed edges blend with the background.
 
 ```cpp
-renderer.bindPipeline(frame, glass);
-renderer.bindVertexBuffer(frame, 0, glassMesh);
-renderer.bindIndexBuffer(frame, triangles);
-
-renderer.drawIndexed(frame, triangles.count);
+if (!scene_drawn)
+{
+    return;
+}
+scene_drawn = false;
+if (!pass.bindPipeline(glass))
+{
+    return;
+}
+scene_drawn = pass.draw(kera::IndexedMesh{glass_mesh, triangles});
 ```
 
-Draw multiple transparent surfaces back to front. Kera uses straight alpha:
-the shader outputs unscaled RGB and the blend stage applies alpha. Recreate `glass` if the target changes.
-At shutdown, release these resources before destroying the target:
-
-```cpp
-renderer.destroyGraphicsPipeline(glass);
-renderer.destroyBuffer(glassMesh);
-
-renderer.destroyShaderProgram(glassProgram);
-```
+For several transparent surfaces, draw back to front. Rebuild `glass` when
+the target changes. Release `glass`, `glass_mesh` and `glass_program` after
+the last submission and before destroying the target.
 
 ## Explicit attachments
 
@@ -372,34 +397,61 @@ log `error.message` before the next attachment call can invalidate it. The
 
 | Operation | Use it when |
 | --- | --- |
-| Load: `CLEAR` | Starting with a known color or depth |
+| Load: `CLEAR` | Starting with a known colour or depth |
 | Load: `LOAD` | Continuing from previously stored contents |
 | Load: `DONT_CARE` | The result is temporary and will not be reused |
 | Store: `STORE` | Another pass will sample, load or resolve this output |
 | Store: `DONT_CARE` | The contents can be discarded after the pass |
 
-**If a later pass needs the result, use `CLEAR` or `LOAD` with `STORE`.**
 Kera treats contents as undefined after a `DONT_CARE` load, even with
 `STORE`. Use `CLEAR` on first use; `LOAD` requires previously stored data.
 
 ## Depth-only shadows
 
-A shadow map stores the nearest depth seen from the light. Render it first,
-then compare each visible surface's depth against the map in the scene pass.
+**Try it in the sample:** enable **Shadows**, then **Preview Shadow Map**.
+The inset shows depth from the light, not the colour seen by the camera.
+
+**Extend the two-pass frame.** A single triangle cannot cast a visible
+shadow on itself in this example. Replace the original triangle with two:
+a small caster at depth 0.20 and a larger receiver at 0.85. Draw both
+from the light and again from the camera.
+
+```text
+Light view → shadow depth → scene shader → scene colour → fullscreen pass
+```
+
+The [scene shader](../samples/shaders/multi_pass.slang) shifts the two
+triangles by different amounts in the light view. A fragment is in shadow
+when its projected depth exceeds the stored depth plus the shader's bias
+of 0.015. Look for a dark patch beside the smaller triangle.
+
+<details>
+<summary>Replace the original vertex and index arrays before uploading the mesh</summary>
+
+```cpp
+const Vertex vertices[] = {
+    {{-0.95f, -0.82f, 0.85f}, {0.22f, 0.34f, 0.88f}},
+    {{ 0.95f, -0.82f, 0.85f}, {0.24f, 0.52f, 0.92f}},
+    {{ 0.00f,  0.92f, 0.85f}, {0.44f, 0.30f, 0.76f}},
+    {{-0.65f, -0.50f, 0.20f}, {0.98f, 0.18f, 0.12f}},
+    {{ 0.05f, -0.42f, 0.20f}, {0.96f, 0.74f, 0.12f}},
+    {{-0.28f,  0.28f, 0.20f}, {0.16f, 0.86f, 0.36f}},
+};
+const uint16_t indices[] = {0, 1, 2, 3, 4, 5};
+```
+
+</details>
 
 ### Set up the two programs
 
-Use the [capability check](#explicit-attachments) and create two programs
-from [multi_pass.slang](../samples/shaders/multi_pass.slang). Set the entry
-points as shown in the [fullscreen example](#prepare-the-fullscreen-pass).
+Run the [capability check](#explicit-attachments) first. The depth pass
+needs only `position` and a single-sample DEPTH32 texture with both
+depth-attachment and sampled usage. The scene pass needs the full vertex
+layout. For cutout materials, the shadow shader also needs UVs and an
+alpha test or the whole silhouette will cast a shadow.
 
-| Program | Vertex entry point | Fragment entry point | Output |
-| --- | --- | --- | --- |
-| `shadowProgram` | `shadowVertexMain` | `shadowFragmentMain` | Depth only |
-| Scene program | `sceneVertexMain` | `sceneFragmentMain` | Shaded color |
-
-The shadow pipeline has no color attachments. Its vertex shader only needs
-position, so reuse the original mesh without changing its stride.
+<details>
+<summary>Load the light and camera programs and create the shadow resources</summary>
 
 ```cpp
 if (!caps.supports_depth_only_rendering)
@@ -407,25 +459,18 @@ if (!caps.supports_depth_only_rendering)
     return false;
 }
 
-auto shadowProgram = renderer.createGraphicsShaderProgram({
-    .path = kera::stringView("samples/shaders/multi_pass.slang"),
-    .vertex_entry_point = kera::stringView("shadowVertexMain"),
-    .fragment_entry_point = kera::stringView("shadowFragmentMain"),
-});
-
-auto litProgram = renderer.createGraphicsShaderProgram({
-    .path = kera::stringView("samples/shaders/multi_pass.slang"),
-    .vertex_entry_point = kera::stringView("sceneVertexMain"),
-    .fragment_entry_point = kera::stringView("sceneFragmentMain"),
-});
-
-if (!shadowProgram.isValid() || !litProgram.isValid())
+auto source = renderer.shaderFile("samples/shaders/multi_pass.slang");
+auto shadow_program = source.graphics("shadowVertexMain", "shadowFragmentMain");
+if (!shadow_program.isValid())
+{
+    return false;
+}
+auto lit_program = source.graphics("sceneVertexMain", "sceneFragmentMain");
+if (!lit_program.isValid())
 {
     return false;
 }
 ```
-
-Create a depth texture that the scene shader can sample.
 
 ```cpp
 auto shadow = renderer.createAttachmentTexture({
@@ -440,44 +485,45 @@ auto shadow = renderer.createAttachmentTexture({
 
 if (!shadow.isValid())
 {
+    keraLog(KERA_LOG_LEVEL_ERROR, error.message);
     return false;
 }
 ```
-
-Build the depth-only pipeline using just the position field.
 
 ```cpp
 constexpr auto positions = kera::vertexLayout<Vertex>().only("position");
 static_assert(positions);
 
-auto shadowPipeline = renderer.createAttachmentGraphicsPipeline({
-    .struct_size = sizeof(KeraAttachmentGraphicsPipelineDesc),
-    .shader_program = shadowProgram,
-    .vertex_input = positions.view(),
-    .depth_format = KERA_TEXTURE_FORMAT_DEPTH32,
-    .has_depth_attachment = 1,
-    .sample_count = KERA_ATTACHMENT_SAMPLE_COUNT_1,
-    .topology = KERA_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
-    .cull_mode = KERA_CULL_MODE_NONE,
-    .depth_test = 1,
-    .depth_write = 1,
-}, &error);
-
-if (!shadowPipeline.isValid())
+const auto depth_pipeline = renderer.createAttachmentPipeline({
+    .shader_program = shadow_program,
+    .vertex_input = positions,
+    .depth_format = kera::ETextureFormat::DEPTH32,
+    .cull_mode = kera::ECullModeKind::NONE,
+    .depth_test = true,
+    .depth_write = true,
+});
+if (!depth_pipeline)
 {
+    keraLog(KERA_LOG_LEVEL_ERROR, kera::stringView(depth_pipeline.error().message()));
     return false;
 }
+const auto shadow_pipeline = *depth_pipeline;
 ```
+
+</details>
 
 ### Bind the shadow map at setup
 
-Create the scene pipeline with the scene program and the full vertex layout.
-Allocate `sceneSet` from that pipeline, not from `shadowPipeline`. Use a
-sampler created with `renderer.createSampler()`.
+Keep `target` and the fullscreen resources. Use `lit` instead of `scene`.
+Allocate `scene_set` from the pipeline that **reads** the shadow map, not
+the one that writes it. Reuse the sampler from the fullscreen setup.
+
+<details>
+<summary>Create the lit pipeline and bind shadowTexture and shadowSampler</summary>
 
 ```cpp
 auto lit = renderer.createGraphicsPipeline({
-    .shader_program = litProgram,
+    .shader_program = lit_program,
     .vertex_input = kera::vertexLayout<Vertex>(),
     .render_target = target,
     .cull_mode = kera::ECullModeKind::NONE,
@@ -490,30 +536,34 @@ if (!lit.isValid())
     return false;
 }
 
-auto sceneSet = renderer.createDescriptorSet(lit);
+auto scene_set = renderer.createDescriptorSet(lit);
 
-if (!sceneSet.isValid())
+if (!scene_set.isValid())
 {
     return false;
 }
 
-auto shadowWriter = renderer.updateDescriptors(sceneSet);
-shadowWriter.sampledImage("shadowTexture", shadow)
-    .sampler("shadowSampler", sampler);
+auto shadow_writer = renderer.updateDescriptors(scene_set);
+shadow_writer.sampledImage("shadowTexture", shadow);
+shadow_writer.sampler("shadowSampler", sampler);
 
-if (!shadowWriter)
+if (!shadow_writer)
 {
+    keraLog(KERA_LOG_LEVEL_ERROR, shadow_writer.validationReport().issues[0].message);
     return false;
 }
 ```
 
+</details>
+
 ### Record the shadow pass before the scene
 
-If the helper below returns `false`, skip any draws that depend on the shadow
-map and handle the failure in the outer frame loop.
+Insert this before `frame.renderPass(target, ...)`. Clear depth to 1 and
+**store it** because the next pass samples it. End attachment rendering
+before binding the shadow map for reading.
 
 ```cpp
-const KeraDepthAttachmentDesc lightDepth{
+const KeraDepthAttachmentDesc light_depth{
     .texture = shadow,
     .load_op = KERA_ATTACHMENT_LOAD_OP_CLEAR,
     .store_op = KERA_ATTACHMENT_STORE_OP_STORE,
@@ -522,13 +572,14 @@ const KeraDepthAttachmentDesc lightDepth{
 
 if (!renderer.beginAttachmentRendering(frame, {
         .struct_size = sizeof(KeraAttachmentRenderingDesc),
-        .depth_attachment = &lightDepth,
+        .depth_attachment = &light_depth,
     }, &error))
 {
+    keraLog(KERA_LOG_LEVEL_ERROR, error.message);
     return false;
 }
 
-renderer.bindPipeline(frame, shadowPipeline);
+renderer.bindPipeline(frame, shadow_pipeline);
 renderer.bindVertexBuffer(frame, 0, mesh);
 renderer.bindIndexBuffer(frame, triangles);
 
@@ -536,81 +587,83 @@ renderer.drawIndexed(frame, triangles.count);
 
 if (!renderer.endAttachmentRendering(frame, &error))
 {
+    keraLog(KERA_LOG_LEVEL_ERROR, error.message);
     return false;
 }
 ```
 
-Replace the original scene pass with this draw, then run the fullscreen
-pass unchanged. Reuse the `clear` descriptor from [the two-pass example](#record-the-passes).
+Replace the scene callback body with this draw. Leave the fullscreen pass unchanged.
 
 ```cpp
-renderer.beginRenderPass(frame, target, clear);
-
-renderer.bindPipeline(frame, lit);
-renderer.bindDescriptorSet(frame, lit, sceneSet);
-renderer.bindVertexBuffer(frame, 0, mesh);
-renderer.bindIndexBuffer(frame, triangles);
-
-renderer.drawIndexed(frame, triangles.count);
-
-renderer.endRenderPass(frame);
+if (!pass.bindPipeline(lit))
+{
+    return;
+}
+if (!pass.bindDescriptorSet(scene_set))
+{
+    return;
+}
+scene_drawn = pass.draw(kera::IndexedMesh{mesh, triangles});
 ```
 
-A single flat triangle has nothing to cast a visible shadow onto. Use geometry
-at different depths for both draws to see the effect.
-
-The scene shader compares projected depth with the stored light depth.
-Use matching light transforms in both passes. For cutout materials, the
-[glTF shadow pass](../samples/multi_pass_rendering_sample.cpp) also needs UVs
-and an alpha test; position alone would cast a solid silhouette.
-
-After the last frame, release the shadow resources before the shared target
-and sampler. If you used `lit` instead of `scene`, only destroy pipelines you created.
+<details>
+<summary>Release shadow resources after the final submission, before the shared target and sampler</summary>
 
 ```cpp
-renderer.destroyDescriptorSet(sceneSet);
+renderer.destroyDescriptorSet(scene_set);
 renderer.destroyGraphicsPipeline(lit);
-renderer.destroyGraphicsPipeline(shadowPipeline);
+renderer.destroyGraphicsPipeline(shadow_pipeline);
 renderer.destroyTexture(shadow);
 
-renderer.destroyShaderProgram(litProgram);
+renderer.destroyShaderProgram(lit_program);
 
-renderer.destroyShaderProgram(shadowProgram);
+renderer.destroyShaderProgram(shadow_program);
 ```
+
+</details>
 
 ## MSAA and resolve
 
-Multisample anti-aliasing (MSAA) stores several samples per pixel. Resolve
-the color to a single-sample texture before the fullscreen pass. Check both
-the resolve API and the device's sample-count mask using `caps` from the
-[attachment capability check](#explicit-attachments):
+**Try it in the sample:** set **Requested MSAA** to **4x** and enable
+**Preview MSAA Comparison**. Compare diagonal edges against the 1×
+reference. The comparison requires an active sample count above 1×.
+
+**Replace the original scene pass.** This variant uses the basic triangle
+without the shadow extension. Keep the fullscreen pipeline, geometry,
+sampler and descriptor set. Skip the old descriptor writes to `color`.
+
+```text
+1×   scene → resolved ──────────────────────────► fullscreen pass
+4×   scene → msaa_color → resolve → resolved ───► fullscreen pass
+```
+
+The fullscreen shader always reads one colour per pixel. At 4× the scene
+stores four samples per pixel, so resolve them first. Check the device mask
+and resolve support after the [capability check](#explicit-attachments).
 
 ```cpp
-const bool use4x = renderer.supportsAttachmentResolve() &&
-                   (caps.supported_sample_counts & KERA_ATTACHMENT_SAMPLE_COUNT_4);
-const auto samples = use4x
+const bool has_4x = (caps.supported_sample_counts & KERA_ATTACHMENT_SAMPLE_COUNT_4) != 0;
+const bool can_resolve = renderer.supportsAttachmentResolve();
+const bool use_4x = has_4x && can_resolve;
+const auto samples = use_4x
     ? KERA_ATTACHMENT_SAMPLE_COUNT_4
     : KERA_ATTACHMENT_SAMPLE_COUNT_1;
 ```
 
-Follow the [Attachment Playground](../samples/multi_pass_rendering_sample.cpp)
-resource setup. Use `createAttachmentTexture()` for each texture:
+### Allocate the textures and pipeline
 
 | Texture | Format | Samples | Usage |
 | --- | --- | --- | --- |
-| `resolved` | RGBA8 | 1 | Color attachment and sampled |
-| `msaaColor` (only at 4x) | RGBA8 | 4 | Color attachment |
-| `sceneDepth` | DEPTH32 | `samples` | Depth/stencil attachment |
+| `resolved` | RGBA8 | 1 | Colour attachment and sampled |
+| `msaa_color` (only at 4x) | RGBA8 | 4 | Colour attachment |
+| `scene_depth` | DEPTH32 | `samples` | Depth/stencil attachment |
 
 Give all three textures the same width and height. Do not request `SAMPLED` or
-`TRANSFER_SRC` usage on `msaaColor`. Kera enables the transfer operations
+`TRANSFER_SRC` usage on `msaa_color`. Kera enables the transfer operations
 needed for the resolve internally.
 
-### Allocate the textures and pipeline
-
-This recipe replaces the fixed offscreen target and scene pipeline. Keep the
-triangle program and fullscreen resources. In the fullscreen setup, **omit**
-the original descriptor writes to `color`; bind `resolved` below instead.
+<details>
+<summary>Allocate attachments, match pipeline formats and sample count, then bind resolved</summary>
 
 ```cpp
 auto makeAttachment = [&](KeraTextureFormat format, uint32_t usage,
@@ -626,92 +679,90 @@ auto makeAttachment = [&](KeraTextureFormat format, uint32_t usage,
     }, &error);
 };
 
-constexpr auto rgba = KERA_TEXTURE_FORMAT_RGBA8;
-constexpr auto colorUsage = KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT;
+constexpr auto kRgba = KERA_TEXTURE_FORMAT_RGBA8;
+constexpr auto kColorUsage = KERA_ATTACHMENT_TEXTURE_USAGE_COLOR_ATTACHMENT;
 
-auto resolved = makeAttachment(rgba, colorUsage | KERA_ATTACHMENT_TEXTURE_USAGE_SAMPLED,
+auto resolved = makeAttachment(kRgba, kColorUsage | KERA_ATTACHMENT_TEXTURE_USAGE_SAMPLED,
                                KERA_ATTACHMENT_SAMPLE_COUNT_1);
 
 if (!resolved.isValid())
 {
+    keraLog(KERA_LOG_LEVEL_ERROR, error.message);
     return false;
 }
 
-KeraTextureHandle msaaColor{};
+KeraTextureHandle msaa_color{};
 
-if (use4x)
+if (use_4x)
 {
-    msaaColor = makeAttachment(rgba, colorUsage, samples);
+    msaa_color = makeAttachment(kRgba, kColorUsage, samples);
 
-    if (!msaaColor.isValid())
+    if (!msaa_color.isValid())
     {
+        keraLog(KERA_LOG_LEVEL_ERROR, error.message);
         return false;
     }
 }
 
-auto sceneDepth = makeAttachment(KERA_TEXTURE_FORMAT_DEPTH32,
+auto scene_depth = makeAttachment(KERA_TEXTURE_FORMAT_DEPTH32,
     KERA_ATTACHMENT_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT, samples);
 
-if (!sceneDepth.isValid())
+if (!scene_depth.isValid())
 {
+    keraLog(KERA_LOG_LEVEL_ERROR, error.message);
     return false;
 }
 ```
 
-Create the pipeline with the same formats and sample count as the attachments.
-
 ```cpp
-constexpr auto layout = kera::vertexLayout<Vertex>();
-
-auto msaaPipeline = renderer.createAttachmentGraphicsPipeline({
-    .struct_size = sizeof(KeraAttachmentGraphicsPipelineDesc),
+const auto created_msaa = renderer.createAttachmentPipeline({
     .shader_program = program,
-    .vertex_input = layout.view(),
-    .color_formats = &rgba,
-    .color_format_count = 1,
-    .depth_format = KERA_TEXTURE_FORMAT_DEPTH32,
-    .has_depth_attachment = 1,
+    .vertex_input = kera::vertexLayout<Vertex>(),
+    .color_formats = {kera::ETextureFormat::RGBA8},
+    .depth_format = kera::ETextureFormat::DEPTH32,
     .sample_count = samples,
-    .topology = KERA_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
-    .cull_mode = KERA_CULL_MODE_NONE,
-    .depth_test = 1,
-    .depth_write = 1,
-}, &error);
-
-if (!msaaPipeline.isValid())
+    .cull_mode = kera::ECullModeKind::NONE,
+    .depth_test = true,
+    .depth_write = true,
+});
+if (!created_msaa)
 {
+    keraLog(KERA_LOG_LEVEL_ERROR, kera::stringView(created_msaa.error().message()));
     return false;
 }
+const auto msaa_pipeline = *created_msaa;
 ```
-
-Bind the single-sample output to the fullscreen pass in both modes.
 
 ```cpp
-auto resolveWriter = renderer.updateDescriptors(displaySet);
-resolveWriter.sampledImage("sceneTexture", resolved)
-    .sampler("sceneSampler", sampler);
+auto resolve_writer = renderer.updateDescriptors(display_set);
+resolve_writer.sampledImage("sceneTexture", resolved);
+resolve_writer.sampler("sceneSampler", sampler);
 
-if (!resolveWriter)
+if (!resolve_writer)
 {
+    keraLog(KERA_LOG_LEVEL_ERROR, resolve_writer.validationReport().issues[0].message);
     return false;
 }
 ```
+
+</details>
 
 ### Draw and resolve
 
-Record this instead of the first pass. Clear both attachments, keep color
-for the resolve and discard depth because no later pass reads it.
+Replace the first `frame.renderPass` call and its success check with this
+block. Store colour for the resolve or fullscreen draw. Discard depth
+because no later pass reads it.
 
 ```cpp
 const KeraColorAttachmentDesc output{
-    .texture = use4x ? msaaColor : resolved,  // At 1x, no resolve is needed.
+    .texture = use_4x ? msaa_color : resolved,  // At 1x, no resolve is needed.
     .load_op = KERA_ATTACHMENT_LOAD_OP_CLEAR,
     .store_op = KERA_ATTACHMENT_STORE_OP_STORE,
     .clear_color = {0, 0, 0, 1},
 };
 
 const KeraDepthAttachmentDesc z{
-    .texture = sceneDepth,
+    .texture = scene_depth,
     .load_op = KERA_ATTACHMENT_LOAD_OP_CLEAR,
     .store_op = KERA_ATTACHMENT_STORE_OP_DONT_CARE,
     .clear_depth = 1.0f,
@@ -724,10 +775,11 @@ if (!renderer.beginAttachmentRendering(frame, {
         .depth_attachment = &z,
     }, &error))
 {
+    keraLog(KERA_LOG_LEVEL_ERROR, error.message);
     return false;
 }
 
-renderer.bindPipeline(frame, msaaPipeline);
+renderer.bindPipeline(frame, msaa_pipeline);
 renderer.bindVertexBuffer(frame, 0, mesh);
 renderer.bindIndexBuffer(frame, triangles);
 
@@ -735,223 +787,158 @@ renderer.drawIndexed(frame, triangles.count);
 
 if (!renderer.endAttachmentRendering(frame, &error))
 {
+    keraLog(KERA_LOG_LEVEL_ERROR, error.message);
     return false;
 }
 
-if (use4x && !renderer.resolveAttachmentTexture(frame, msaaColor, resolved, &error))
+if (use_4x)
 {
-    return false;
+    if (!renderer.resolveAttachmentTexture(frame, msaa_color, resolved, &error))
+    {
+        keraLog(KERA_LOG_LEVEL_ERROR, error.message);
+        return false;
+    }
 }
 ```
 
-Bind `resolved` to `sceneTexture` in both modes. At 1x, the pass writes directly
-to it. At 4x, resolve **after** ending the pass. This operation resolves color,
-not depth; the source and destination must be distinct and match in format and size.
+Now run the [fullscreen draw](#record-the-passes). At 4×, inspect diagonal
+edges in a capture. Check that the resolve runs **after** the scene pass,
+with distinct source and destination textures of the same format and size.
 
 ### Continue a stored pass
 
-To add another draw without clearing the color, insert this **after**
-`endAttachmentRendering` and **before** the resolve. This example clears
-depth again, so the new draw ignores the first pass's depth. To preserve
-occlusion instead, store depth in the first pass and load it in the second.
+For a second mesh with the same pipeline and depth test, keep the pass
+open. Insert this before `endAttachmentRendering`. The new mesh sees the
+first mesh's depth without a second clear or a second resolve.
 
 ```cpp
-auto continued = output;
-continued.load_op = KERA_ATTACHMENT_LOAD_OP_LOAD;
-
-if (!renderer.beginAttachmentRendering(frame, {
-        .struct_size = sizeof(KeraAttachmentRenderingDesc),
-        .color_attachments = &continued,
-        .color_attachment_count = 1,
-        .depth_attachment = &z,
-    }, &error))
-{
-    return false;
-}
-
-renderer.bindPipeline(frame, msaaPipeline);
-renderer.bindVertexBuffer(frame, 0, mesh);
-renderer.bindIndexBuffer(frame, triangles);
-
-renderer.drawIndexed(frame, triangles.count);
-
-if (!renderer.endAttachmentRendering(frame, &error))
-{
-    return false;
-}
+renderer.bindVertexBuffer(frame, 0, second_mesh);
+renderer.bindIndexBuffer(frame, second_indices);
+renderer.drawIndexed(frame, second_indices.count);
 ```
 
-This repeats the triangle to show the call order. Substitute a different
-mesh for a visible change. After the resolve, run the fullscreen pass.
-At shutdown, destroy `displaySet` first, then release these resources
-instead of the fixed target, scene pipeline and their textures:
+If two passes must be separate, `STORE` followed by `LOAD` describes which
+contents to preserve. It does **not** synchronise access. The current
+Vulkan backend can skip the barrier when the layout stays the same.
+Do not rely on a second pass loading the same multisampled attachment.
+
+<details>
+<summary>MSAA cleanup: destroy display_set first, then release the scene resources</summary>
 
 ```cpp
-renderer.destroyGraphicsPipeline(msaaPipeline);
-renderer.destroyTexture(sceneDepth);
+renderer.destroyGraphicsPipeline(msaa_pipeline);
+renderer.destroyTexture(scene_depth);
 
-if (msaaColor.isValid())
+if (msaa_color.isValid())
 {
-    renderer.destroyTexture(msaaColor);
+    renderer.destroyTexture(msaa_color);
 }
 
 renderer.destroyTexture(resolved);
 ```
 
+</details>
+
 ## Resize and cleanup
 
-For the original two-pass example, keep the fullscreen geometry, sampler,
-display pipeline and programs. Rebuild only the resources tied to the old
-target. Call this helper between frames with the new drawable size in pixels.
-Skip drawing while either dimension is zero.
+Resize **between frames**. Keep the fullscreen geometry, display pipeline,
+sampler and programs. Replace the scene textures, target, scene pipeline
+and display set together.
 
-First, release the resources that depend on the old dimensions:
+| Variant | Keep | Rebuild |
+| --- | --- | --- |
+| Shadows | Fixed-size shadow map, shadow pipeline and sampler | Create `lit` for the new target. Allocate `scene_set` from the new `lit` and bind the retained shadow map and sampler. |
+| MSAA | Fullscreen geometry and display pipeline | Recreate the size-dependent attachments and bind the new resolved texture to a new display set. |
+
+For the original two-pass example, group `color`, `depth`, `target`, `scene`
+and `display_set` in an application-defined `SceneResources`. Include `<utility>`
+for `std::swap`. Have `buildScene` run the [target setup](#create-the-offscreen-target)
+and [descriptor writes](#prepare-the-fullscreen-pass) into its output argument.
+Have `releaseScene` destroy only valid handles, in the order shown below.
 
 ```cpp
-auto releaseScene = [&]()
+if (width == 0 || height == 0)
 {
-    // Release the old set before replacing its texture.
-    if (!renderer.destroyDescriptorSet(displaySet))
-    {
-        return false;
-    }
-    displaySet = {};
+    return true; // Pause drawing until the window has a drawable extent.
+}
 
-    // Release the pipeline, then the target, then its textures.
-    if (!renderer.destroyGraphicsPipeline(scene))
-    {
-        return false;
-    }
-    scene = {};
+if (!renderer.resize({width, height}))
+{
+    return false;
+}
 
-    if (!renderer.destroyRenderTarget(target))
-    {
-        return false;
-    }
-    target = {};
+SceneResources replacement{};
+if (!buildScene(replacement, width, height))
+{
+    releaseScene(replacement);
+    return false;
+}
 
-    if (!renderer.destroyTexture(depth))
-    {
-        return false;
-    }
-    depth = {};
-
-    if (!renderer.destroyTexture(color))
-    {
-        return false;
-    }
-    color = {};
-
-    return true;
-};
+std::swap(current, replacement);
+return releaseScene(replacement); // The previous scene.
 ```
 
-Next, resize the backbuffer, rebuild the scene and reconnect its color
-texture to the fullscreen pass:
+See [Attachment Playground](../samples/multi_pass_rendering_sample.cpp)
+for a complete example.
+
+<details>
+<summary>Shutdown order for the original two-pass example (all handles valid)</summary>
 
 ```cpp
-auto resizeScene = [&](uint32_t w, uint32_t h)
-{
-    if (!w || !h)
-    {
-        return true; // Defer until the window is visible.
-    }
-
-    if (!renderer.resize({w, h}))
-    {
-        return false;
-    }
-
-    if (!releaseScene())
-    {
-        return false;
-    }
-
-    // Rebuild the target and bind its new color texture.
-    if (!createScene(w, h))
-    {
-        return false;
-    }
-
-    displaySet = renderer.createDescriptorSet(display);
-
-    if (!displaySet.isValid())
-    {
-        return false;
-    }
-
-    auto writer = renderer.updateDescriptors(displaySet);
-    writer.sampledImage("sceneTexture", color)
-          .sampler("sceneSampler", sampler);
-
-    return static_cast<bool>(writer);
-};
-```
-
-If you added a transparent or shadowed scene pipeline, release it before
-destroying the target and rebuild it for the replacement. For MSAA, repeat
-the [attachment setup](#allocate-the-textures-and-pipeline) at the new size
-and bind the new resolved texture.
-
-A fixed-size shadow map does not need to follow the window size. See
-[Many Lights](../samples/instanced_triangle_many_lights_sample.cpp) for resource
-recreation. Do not keep drawing with a partially rebuilt configuration.
-
-Release descriptor sets before the resources they reference. Destroy pipelines
-before their render targets, and targets before their textures. For the
-two-pass example, add this to the [triangle cleanup](RENDERER_API.md#at-shutdown)
-instead of destroying the original pipeline:
-
-```cpp
-renderer.destroyDescriptorSet(displaySet);
-renderer.destroyGraphicsPipeline(display);
+renderer.destroyDescriptorSet(display_set);
 renderer.destroyGraphicsPipeline(scene);
-
 renderer.destroyRenderTarget(target);
 renderer.destroyTexture(depth);
 renderer.destroyTexture(color);
 
+renderer.destroyGraphicsPipeline(display);
 renderer.destroySampler(sampler);
 renderer.destroyBuffer(screen);
-renderer.destroyBuffer(screenIndices);
-
-renderer.destroyShaderProgram(displayProgram);
+renderer.destroyBuffer(screen_indices);
+renderer.destroyShaderProgram(display_program);
 ```
 
-On partial failure, release only valid handles. Attachment pipelines and
-textures use the same destroy methods. Keep the original mesh, index buffer
-and shader program until their last use.
+</details>
+
+Release `scene_set` before `lit` and all target-specific pipelines before their target. Finish with the
+[triangle cleanup](RENDERER_API.md#at-shutdown), omitting the original pipeline.
 
 ## GPU timing
 
-Give each timed pass a unique numeric ID within the frame. Begin the scope
-before the pass and end it after the pass with the same ID. Do not reuse an
-ID until the next frame. Always record the pass, even if timing is unavailable.
-Replace the first pass in [the two-pass example](#record-the-passes) with
-this timed version. Keep the original clear descriptor and fullscreen pass.
+To measure the scene without the fullscreen draw, put just the first
+[pass](#record-the-passes) in `recordScene(frame)`. Return `recorded && scene_drawn`.
+Use each scope ID once per frame (0–63 on this Vulkan backend). End the
+scope even if recording fails.
 
 ```cpp
-constexpr uint32_t sceneScope = 1;
-const bool timing = renderer.supportsGpuTiming() &&
-                    renderer.beginGpuTimingScope(frame, sceneScope);
-renderer.beginRenderPass(frame, target, clear);
+constexpr uint32_t kSceneScope = 1;
+bool timing = false;
+if (renderer.supportsGpuTiming())
+{
+    timing = renderer.beginGpuTimingScope(frame, kSceneScope);
+}
 
-renderer.bindPipeline(frame, scene);
-renderer.bindVertexBuffer(frame, 0, mesh);
-renderer.bindIndexBuffer(frame, triangles);
-
-renderer.drawIndexed(frame, triangles.count);
-
-renderer.endRenderPass(frame);
-
-if (timing && !renderer.endGpuTimingScope(frame, sceneScope))
+const bool scene_ok = recordScene(frame);
+if (timing)
+{
+    if (!renderer.endGpuTimingScope(frame, kSceneScope))
+    {
+        return false;
+    }
+}
+if (!scene_ok)
 {
     return false;
 }
+// Record the fullscreen pass next, even when timing was unavailable.
 ```
 
-Results arrive asynchronously. Poll on later frames, identify samples by
-`scope_id`, and release the returned list after copying any data you need.
+Poll on later frames. Match `scope_id` and `frame_index` rather than
+assuming the result belongs to the current frame. The value is elapsed
+GPU time in milliseconds, not CPU recording time. Missing data is not zero.
+
+<details>
+<summary>Read completed timings and release the returned list</summary>
 
 ```cpp
 KeraGpuTimingFrameList completed{};
@@ -966,10 +953,10 @@ if (renderer.takeCompletedGpuTimings(completed))
         {
             const auto& sample = result.samples[j];
 
-            if (sample.scope_id == sceneScope)
+            if (sample.scope_id == kSceneScope)
             {
-                const double sceneMs = sample.milliseconds;
-                // Display sceneMs alongside result.frame_index.
+                const double scene_ms = sample.milliseconds;
+                // Display scene_ms alongside result.frame_index.
             }
         }
     }
@@ -978,5 +965,7 @@ if (renderer.takeCompletedGpuTimings(completed))
 }
 ```
 
-If a timing result is missing, do not report the pass as taking zero time. For an end-to-end timing
-check, use the [performance smoke option](../README.md#other-build-options).
+</details>
+
+For an end-to-end check, run the [timing smoke test](../README.md#other-build-options).
+It checks timestamp collection, not a performance target.
