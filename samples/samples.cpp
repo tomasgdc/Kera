@@ -448,6 +448,7 @@ namespace kera
                 }
                 m_samples[m_active_sample_index]->resize(kZeroResizeSmokeExtent);
                 zero_resize_smoke_triggered = true;
+                sampleLogInfo("Sample zero-size resize completed.");
                 break;
             }
             if (options.multi_pass_resize_smoke && rendered_frames > 0 && multi_pass_resize_smoke_stage < 4)

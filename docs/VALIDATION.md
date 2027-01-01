@@ -76,11 +76,24 @@ manager to run `uv run --project tools --locked pre-commit run` instead.
 
 ## Run Vulkan smoke tests
 
-You need a Vulkan device, a display and the Khronos validation layer.
+You need a Vulkan 1.3 physical device, a display and the Khronos validation layer.
+On WSLg, check the hardware device's `apiVersion` in `vulkaninfo --summary`,
+not the instance version or the version reported by llvmpipe.
 CTest skips GPU samples unless you set `KERA_RUN_GPU_SMOKE=1`. Each sample
 test checks that the layer reports synchronization validation as active.
 Missing confirmation, synchronization hazards and validation errors all
-cause the test to fail.
+cause the test to fail. A zero exit code alone is not enough: the sample must
+reach its frame limit or complete the requested zero-size resize.
+
+For software coverage on Ubuntu WSLg, run the nonvisual tests with Mesa
+Lavapipe. Adjust the ICD filename to match your installation. This checks
+rendering and synchronization, not hardware performance or screenshot parity.
+
+```bash
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json \
+VK_LAYER_VALIDATE_SYNC=1 KERA_RUN_GPU_SMOKE=1 \
+ctest --test-dir build/linux-debug/samples -L vulkan -LE visual --output-on-failure
+```
 
 ```powershell
 $env:KERA_RUN_GPU_SMOKE = '1'
