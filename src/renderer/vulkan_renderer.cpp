@@ -620,12 +620,13 @@ namespace kera
             return false;
         }
 
-        m_device = std::make_shared<Device>();
-        if (!m_device->initialize(*m_physical_device))
+        const std::shared_ptr<Device> device{std::make_shared<Device>()};
+        if (!device->initialize(*m_physical_device))
         {
             Logger::getInstance().error("Failed to create logical device");
             return false;
         }
+        m_device = device;
 
         VkPipelineCacheCreateInfo pipeline_cache_info{};
         pipeline_cache_info.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
