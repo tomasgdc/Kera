@@ -22,7 +22,8 @@ SPDX-License-Identifier: Apache-2.0
   Four spaces, no tabs, Allman braces, braces on all control flow, 120 columns maximum.
 - Leave one blank line between function declarations or definitions, before any Doxygen comment.
 - Prefer `enum class`. Handle unexpected switch values in `default`.
-- Use brace initialisation, designated descriptor initialisers, `const` for fixed values and `auto` for obvious types.
+- Use brace initialisation, designated descriptor initialisers and `const` for fixed values.
+- Prefer explicit types, even when obvious. Reserve `auto` for long or unwieldy types such as `std::map` iterators.
 
 | Construct | Naming convention |
 | --- | --- |
