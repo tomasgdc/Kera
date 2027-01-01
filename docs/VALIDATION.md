@@ -8,7 +8,8 @@ SPDX-License-Identifier: Apache-2.0
 # Testing and validation
 
 [Quick tests](#default-validation) · [Filter tests](#ctest-labels) ·
-[Python tools](#check-python-tools) ? [GPU tests](#run-vulkan-smoke-tests) · [Frame capture](#capture-a-frame) ·
+[Python tools](#check-python-tools) · [GPU tests](#run-vulkan-smoke-tests) ·
+[Windows GPU validation](#validate-the-windows-build) · [Frame capture](#capture-a-frame) ·
 [Shader checks](#shader-contracts) · [CI](#github-actions)
 
 ## Default validation
@@ -50,8 +51,8 @@ On Linux, replace `--test-dir build/windows-debug -C Debug` with
 
 ## Check Python tools
 
-Run these commands from the repository root to reproduce the Windows style
-job's Python checks. The unit tests require neither RenderDoc nor a GPU.
+Run the same Python checks as CI from the repository root.
+You do not need RenderDoc or a GPU for these tests.
 CI fails if line coverage across `tools/src` falls below 80%.
 
 ```powershell
@@ -114,10 +115,11 @@ Select-String -Path "$logs/*_smoke.log" -SimpleMatch '[ERROR] Vulkan validation:
 
 ## Validate the Windows build
 
-To reproduce the Windows GPU job, use an interactive desktop and fetch
-the Git LFS assets. Before configuring CMake, install the Vulkan SDK with
-the screenshot layer and RenderDoc in its default location. Include
-RenderDoc's Vulkan capture layer, application header and GUI.
+Use an interactive Windows desktop and fetch the Git LFS assets.
+Before configuring CMake, install:
+
+- The Vulkan SDK, including the screenshot layer.
+- RenderDoc in its default location, including the Vulkan capture layer, application header and GUI.
 
 ```powershell
 cmake --preset windows-release-shared
@@ -125,24 +127,23 @@ cmake --build --preset windows-release-shared --target kera_samples kera_ppm_met
 ./tools/ValidateKeraSamples.ps1 -Mode CI
 ```
 
-The script runs the Vulkan tests and reads the list of registered samples
-from the smoke test log. It then captures the second frame of each sample
-with the UI and statistics hidden. During replay, it checks draw calls,
-resource bindings and the presented image. The Attachment Playground
-requests 4? MSAA. Each smoke frame advances the animation by 1/60 second.
+The script runs the Vulkan smoke tests, then captures each sample's second
+frame with the UI and statistics hidden. During replay, it checks draw calls,
+resource bindings and the final image. The Attachment Playground requests
+4x MSAA. Animations advance by 1/60 of a second per frame.
 
 - `-Mode Full`: run each smoke test up to three times, stopping on its first failure.
 - `-SampleIndex 2`: capture and replay Many Lights without running the smoke tests.
 - `-BuildDir build/windows-debug -Configuration Debug`: use a Debug build.
 
-The script saves reports and captures in `gpu-validation` under the build
-directory. It scales each image to 160 ? 90 pixels before comparison.
-A pixel counts as changed if any RGB channel differs by more than 12 on
-a scale of 0?255. The check fails if more than 1% of pixels change.
+Find reports and captures in `gpu-validation` under the build directory.
+The script compares images at 160 x 90 pixels. A pixel counts as changed
+if any RGB channel differs by more than 12 on a scale of 0 to 255.
+The check fails if more than 1% of pixels change.
 
-If the image comparison fails, compare `actual.png` with `expected.png` and `difference.png`.
-Review the full-resolution image before updating a reference. For example,
-to update Many Lights locally, run the command below and review the Git LFS
+If the check fails, inspect `actual.png`, `expected.png` and `difference.png`.
+Only update a reference after reviewing the full-resolution image.
+To update Many Lights locally, run the command below and review the Git LFS
 diff. CI rejects reference updates.
 
 ```powershell
