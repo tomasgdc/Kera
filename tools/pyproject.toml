@@ -28,8 +28,10 @@ precision = 2
 
 [tool.ruff]
 line-length = 120
-# Replay scripts must also parse in RenderDoc's embedded interpreter.
-target-version = "py38"
+
+[tool.ruff.per-file-target-version]
+# qrenderdoc runs this script with its own interpreter, not uv's.
+"src/ReplayKeraFrame.py" = "py38"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B"]
