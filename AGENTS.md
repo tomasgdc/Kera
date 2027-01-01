@@ -114,6 +114,24 @@ Leave one blank line between consecutive function declarations or definitions.
 If a function has a Doxygen comment, put the blank line before the comment,
 not between the comment and the function.
 
+## Python tools
+
+- Use uv for dependencies and commands. Keep code in `tools/src` and tests in
+  `tools/tests`. Commit `tools/uv.lock` when dependencies change.
+- Follow Ruff. Separate logical steps with blank lines. Prefer named helpers
+  over dense expressions. Use short docstrings for behaviour and `#` comments
+  for non-obvious decisions.
+- Keep replay code compatible with RenderDoc's embedded Python 3.8.
+
+Run from the repository root. Pre-commit checks the lockfile, lint and
+formatting. CI requires at least 80% Python line coverage.
+
+```powershell
+uv run --directory tools --locked ruff format src tests
+uv run --project tools --locked pre-commit run --all-files
+uv run --directory tools --locked pytest tests --cov=src
+```
+
 ## Verification
 
 For C and C++ changes, run these commands from the repository root in PowerShell:
