@@ -52,6 +52,10 @@ SPDX-License-Identifier: Apache-2.0
   behaviour for coordinates, depth, resource binding, image layouts or synchronization.
 - Make resource lifetimes and dependencies explicit. Derive barriers from actual producer and consumer
   stages and accesses. Verify with Vulkan synchronization validation.
+- For rendering changes, use the `renderdoc-mcp` skill to inspect a fresh capture of the affected path.
+  Check pass order, draw or dispatch calls, pipeline state, bound resources and resulting output.
+  For multi-pass work, trace attachments and resolves between passes.
+- Report the key event IDs and findings. If capture or replay is unavailable, state what remains unverified.
 
 ## Rendering samples
 
