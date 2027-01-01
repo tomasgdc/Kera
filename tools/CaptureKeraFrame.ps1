@@ -6,8 +6,10 @@ param(
     [string] $Tool = "RenderDoc",
 
     [int] $SampleIndex = 2,
-    [int] $Frames = 2,
+    [ValidateRange(1, 2147483647)]
+    [int] $Frames = 3,
     [switch] $ResizeSmoke,
+    [switch] $AllSamples,
     [switch] $NoValidation,
     [switch] $WhatIfCommand,
     [string] $BuildDir = "build/windows-debug",
@@ -19,13 +21,13 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
-$sampleExe = Join-Path $repoRoot "build/windows-debug/samples/$Configuration/kera_samples.exe"
-if ($BuildDir -ne "build/windows-debug") {
-    $sampleExe = Join-Path $repoRoot "$BuildDir/samples/$Configuration/kera_samples.exe"
+$sampleExe = Join-Path $repoRoot "$BuildDir/samples/$Configuration/kera_samples.exe"
+if ($AllSamples) {
+    $SampleIndex = 0
 }
 
 if (-not (Test-Path $sampleExe)) {
-    throw "Missing sample executable: $sampleExe. Build first with cmake --build --preset windows-debug."
+    throw "Missing sample executable: $sampleExe. Build the kera_samples target first."
 }
 
 $sampleArgs = @("--smoke-test", "--smoke-frames", "$Frames", "--sample-index", "$SampleIndex")
@@ -33,7 +35,7 @@ if ($ResizeSmoke) {
     $sampleArgs += "--resize-smoke"
 }
 
-if (-not $NoValidation) {
+if (-not $NoValidation -and $Tool -ne "RenderDoc") {
     $env:VK_INSTANCE_LAYERS = "VK_LAYER_KHRONOS_validation"
 }
 
@@ -89,20 +91,36 @@ if ($Tool -eq "Print") {
 }
 
 if ($Tool -eq "RenderDoc") {
-    $renderDoc = Find-CommandPath `
-        -Names @("renderdoccmd.exe", "renderdoccmd") `
-        -Fallbacks @("C:/Program Files/RenderDoc/renderdoccmd.exe")
-
-    if (-not $renderDoc) {
-        throw "renderdoccmd was not found. Install RenderDoc or add renderdoccmd to PATH."
+    if ($Frames -lt 2) { throw "RenderDoc requires at least two frames." }
+    $sampleArgs += @("--hide-stats-overlay", "--hide-sample-ui")
+    if ($AllSamples -or $SampleIndex -eq 5) {
+        $sampleArgs += @("--attachment-msaa", "4")
     }
+    Write-Host (Format-CommandLine -Exe $sampleExe -Arguments $sampleArgs)
+    if ($WhatIfCommand) { return }
 
-    $captureArgs = @("capture", "--wait-for-exit", "--output", $Output, $sampleExe) + $sampleArgs
-    Write-Host (Format-CommandLine -Exe $renderDoc -Arguments $captureArgs)
-    if (-not $WhatIfCommand) {
-        & $renderDoc @captureArgs
+    # Use the installed Vulkan layer directly so the exit code belongs to the sample.
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = $sampleExe
+    $start.WorkingDirectory = Split-Path $sampleExe -Parent
+    $start.Arguments = $sampleArgs -join " "
+    $start.UseShellExecute = $false
+    $start.EnvironmentVariables["ENABLE_VULKAN_RENDERDOC_CAPTURE"] = "1"
+    $start.EnvironmentVariables["KERA_CAPTURE_FRAME"] = [IO.Path]::GetFullPath($Output)
+    if ($AllSamples) {
+        $start.EnvironmentVariables["KERA_CAPTURE_ALL"] = "1"
     }
-    exit $LASTEXITCODE
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        if (-not $process.WaitForExit(90000)) {
+            $process.Kill()
+            throw "Capture timed out."
+        }
+        if ($process.ExitCode -ne 0) { throw "Capture failed ($($process.ExitCode))." }
+    } finally {
+        $process.Dispose()
+    }
+    return
 }
 
 $nsight = Find-CommandPath `

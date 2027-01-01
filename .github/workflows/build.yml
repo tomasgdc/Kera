@@ -40,7 +40,7 @@ jobs:
 
       - name: LFS Pull
         run: |
-          # Github's extraHeader auth cred should only be sent on the fisrt lfs request
+          # Send GitHub's authorization header only with the first Git LFS request.
           $serverUrl = '${{ github.server_url }}'
           $repository = '${{ github.repository }}'
           $checkOutAuthKey = 'http.' + $serverUrl + '/.extraheader'
@@ -90,7 +90,7 @@ jobs:
 
       - name: LFS Pull
         run: |
-          # Github's extraHeader auth cred should only be sent on the fisrt lfs request
+          # Send GitHub's authorization header only with the first Git LFS request.
           $serverUrl = '${{ github.server_url }}'
           $repository = '${{ github.repository }}'
           $checkOutAuthKey = 'http.' + $serverUrl + '/.extraheader'
@@ -204,7 +204,7 @@ jobs:
 
       - name: LFS Pull
         run: |
-          # Github's extraHeader auth cred should only be sent on the fisrt lfs request
+          # Send GitHub's authorization header only with the first Git LFS request.
           $serverUrl = '${{ github.server_url }}'
           $repository = '${{ github.repository }}'
           $checkOutAuthKey = 'http.' + $serverUrl + '/.extraheader'
@@ -225,22 +225,20 @@ jobs:
       - name: Build samples
         shell: powershell
         run: |
-          cmake --build --preset windows-release-shared --target kera_samples --config Release -- /m:1
-          cmake --build --preset windows-release-shared --target kera_ppm_metrics --config Release -- /m:1
+          cmake --build --preset windows-release-shared --target kera_samples kera_ppm_metrics --config Release -- /m:1
 
-      - name: Run Vulkan smoke tests
+      - name: Validate Vulkan synchronization and replay sample frames
         shell: powershell
-        env:
-          KERA_RUN_GPU_SMOKE: "1"
-        run: |
-          ctest --test-dir build/windows-release-shared -C Release -L vulkan --output-on-failure
+        timeout-minutes: 20
+        run: ./tools/ValidateKeraSamples.ps1 -Mode CI
 
-      - name: Upload Vulkan smoke diagnostics
+      - name: Upload GPU validation diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: windows-vulkan-smoke-diagnostics
           path: |
+            build/windows-release-shared/gpu-validation/**
             build/windows-release-shared/samples/Release/*.log
             build/windows-release-shared/samples/Release/visual_regression/**
           if-no-files-found: ignore

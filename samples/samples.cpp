@@ -15,6 +15,12 @@
 
 #include <SDL3/SDL.h>
 
+#ifdef KERA_HAS_RENDERDOC_API
+#define NOMINMAX
+#include <renderdoc_app.h>
+#include <windows.h>
+#endif
+
 #include <chrono>
 
 namespace kera
@@ -28,6 +34,35 @@ namespace kera
         constexpr Extent2D kZeroResizeSmokeExtent{0, 0};
         constexpr Extent2D kMultiPassRestoreSmokeExtent{960, 540};
         constexpr Extent2D kMultiPassSecondResizeSmokeExtent{1024, 640};
+
+        bool triggerCapture([[maybe_unused]] const char* path)
+        {
+#ifdef KERA_HAS_RENDERDOC_API
+            const auto module = GetModuleHandleW(L"renderdoc.dll");
+            if (!module)
+            {
+                return false;
+            }
+
+            const auto get_api = reinterpret_cast<pRENDERDOC_GetAPI>(GetProcAddress(module, "RENDERDOC_GetAPI"));
+            if (!get_api)
+            {
+                return false;
+            }
+
+            void* api{};
+            if (get_api(eRENDERDOC_API_Version_1_0_0, &api) != 1)
+            {
+                return false;
+            }
+            const auto renderdoc = static_cast<RENDERDOC_API_1_0_0*>(api);
+            renderdoc->SetCaptureFilePathTemplate(path);
+            renderdoc->TriggerCapture();
+            return true;
+#else
+            return false;
+#endif
+        }
 
         bool isPreviousSampleKey(const SDL_Event& event)
         {
@@ -363,6 +398,8 @@ namespace kera
 
         auto previous_frame_time = std::chrono::steady_clock::now();
         uint32_t rendered_frames = 0;
+        const auto* capture_path = SDL_getenv("KERA_CAPTURE_FRAME");
+        const bool capture_all = capture_path != nullptr && SDL_getenv("KERA_CAPTURE_ALL") != nullptr;
         bool resize_smoke_triggered = false;
         bool zero_resize_smoke_triggered = false;
         uint32_t multi_pass_resize_smoke_stage = 0;
@@ -467,7 +504,24 @@ namespace kera
             }
 
             Sample& active_sample = *m_samples[m_active_sample_index];
-            active_sample.update(delta_time);
+            // Keep smoke images independent of shader compilation and GPU speed.
+            constexpr float kSmokeDeltaSeconds = 1.0f / 60.0f;
+            active_sample.update(options.max_frames > 0 ? kSmokeDeltaSeconds : delta_time);
+
+            if (rendered_frames == 1 && capture_path != nullptr)
+            {
+                std::string prefix{capture_path};
+                if (capture_all)
+                {
+                    prefix += "/sample-" + std::to_string(m_active_sample_index) + "/capture";
+                }
+                if (!triggerCapture(prefix.c_str()))
+                {
+                    sampleLogError("RenderDoc capture requires the app header at build time and its Vulkan layer");
+                    success = false;
+                    break;
+                }
+            }
 
             if (m_renderer->isUiAvailable())
             {
@@ -516,6 +570,13 @@ namespace kera
             ++rendered_frames;
             if (options.max_frames > 0 && rendered_frames >= options.max_frames)
             {
+                const int next_index = m_active_sample_index + 1;
+                if (capture_all && next_index < static_cast<int>(m_samples.size()))
+                {
+                    setActiveSample(next_index);
+                    rendered_frames = 0;
+                    continue;
+                }
                 sampleLogInfo("Sample smoke frame limit reached.");
                 break;
             }

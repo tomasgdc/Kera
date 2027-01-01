@@ -50,7 +50,10 @@ On Linux, replace `--test-dir build/windows-debug -C Debug` with
 
 ## Run Vulkan smoke tests
 
-Use a Vulkan device, a display and the validation layers. Without
+Use a Vulkan device, a display and the Khronos validation layer. Each GPU
+sample test enables synchronization validation and checks the layer's startup
+message. A missing confirmation, a synchronization hazard or a validation
+error fails the test. Without
 `KERA_RUN_GPU_SMOKE=1`, CTest skips the GPU samples.
 
 ```powershell
@@ -86,19 +89,59 @@ Get-Content "$logs/kera_resize_smoke.log" -Tail 30
 Select-String -Path "$logs/*_smoke.log" -SimpleMatch '[ERROR] Vulkan validation:'
 ```
 
+## Validate the Windows build
+
+The Windows GPU job uses the same commands as a local Release build. The
+runner needs an interactive desktop, Git LFS assets, the Vulkan SDK (including
+the screenshot layer) and RenderDoc installed in its default location before
+CMake configuration. Install the Vulkan capture layer, application header and
+GUI together. Replay uses the Python runtime bundled with qrenderdoc, not a
+separately installed Python module or an MCP server.
+
+```powershell
+cmake --preset windows-release-shared
+cmake --build --preset windows-release-shared --target kera_samples kera_ppm_metrics --config Release
+./tools/ValidateKeraSamples.ps1 -Mode CI
+```
+
+The driver runs the Vulkan tests first, then reads the registered sample list
+from the validation smoke log. Each sample runs again with the RenderDoc layer
+and without the sample UI or statistics. The driver captures frame two and
+checks the draw calls, presentation and sample-specific resources on replay.
+The attachment playground requests 4x MSAA. Bounded smoke runs advance the
+animation by 1/60 second per frame.
+
+Use `-Mode Full` to repeat each smoke test three times before replay.
+Use `-SampleIndex 2` for **capture and replay only**. For a Debug build, add
+`-BuildDir build/windows-debug -Configuration Debug`.
+
+Reports and captures are in `gpu-validation` under the build directory.
+The job uploads diagnostics on failure. Inspect the full-resolution
+`actual.png` before accepting a change. The comparison averages the image
+down to 160 x 90 and allows at most 1% of pixels to differ by more than 12
+levels in any 8-bit RGB channel. A mismatch also produces `expected.png`
+and `difference.png`. Existing screenshot metrics check additional scenes.
+
+To replace a reviewed reference locally, run the following command and
+inspect the resulting Git LFS change. CI rejects reference updates.
+
+```powershell
+./tools/ValidateKeraSamples.ps1 -SampleIndex 2 -UpdateReferences
+```
+
 ## Capture a frame
 
 Choose a command for sample 2 (Many Lights):
 
 ```powershell
 # Preview the sample command without launching it.
-./tools/CaptureKeraFrame.ps1 -Tool Print -SampleIndex 2 -Frames 2
+./tools/CaptureKeraFrame.ps1 -Tool Print -SampleIndex 2 -Frames 3
 
 # Launch the sample under RenderDoc.
-./tools/CaptureKeraFrame.ps1 -Tool RenderDoc -SampleIndex 2 -Frames 2
+./tools/CaptureKeraFrame.ps1 -Tool RenderDoc -SampleIndex 2 -Frames 3
 
 # Write an Nsight Graphics launch sheet and open Nsight if available.
-./tools/CaptureKeraFrame.ps1 -Tool Nsight -SampleIndex 2 -Frames 2
+./tools/CaptureKeraFrame.ps1 -Tool Nsight -SampleIndex 2 -Frames 3
 ```
 
 In the geometry pass, look for an offscreen colour target and a depth clear.

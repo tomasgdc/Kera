@@ -32,6 +32,14 @@ add_executable(kera_samples
     ${SHADER_FILES}
 )
 target_link_libraries(kera_samples PRIVATE kera)
+
+if(WIN32)
+    find_path(KERA_RENDERDOC_INCLUDE_DIR renderdoc_app.h HINTS "$ENV{ProgramFiles}/RenderDoc")
+    if(KERA_RENDERDOC_INCLUDE_DIR)
+        target_include_directories(kera_samples SYSTEM PRIVATE "${KERA_RENDERDOC_INCLUDE_DIR}")
+        target_compile_definitions(kera_samples PRIVATE KERA_HAS_RENDERDOC_API)
+    endif()
+endif()
 kera_configure_no_exceptions(kera_samples)
 
 add_executable(kera_ppm_metrics
@@ -93,10 +101,9 @@ endif()
 
 if(BUILD_TESTING)
     function(kera_add_sample_smoke test_name)
-        set(options VALIDATION_LAYER VALIDATION_SYNC)
         set(one_value_args LABEL LOG SCREENSHOT_FRAMES SCREENSHOT_DIR REQUIRED_OUTPUT TIMEOUT)
         set(multi_value_args ARGS LABELS METRICS_ARGS)
-        cmake_parse_arguments(SMOKE "${options}" "${one_value_args}" "${multi_value_args}" ${ARGN})
+        cmake_parse_arguments(SMOKE "" "${one_value_args}" "${multi_value_args}" ${ARGN})
 
         list(JOIN SMOKE_ARGS "\\;" sample_args)
         list(JOIN SMOKE_METRICS_ARGS "\\;" sample_metrics_args)
@@ -130,17 +137,16 @@ if(BUILD_TESTING)
                 -P "${CMAKE_SOURCE_DIR}/cmake/RunKeraSampleSmoke.cmake"
         )
         set_tests_properties(${test_name} PROPERTIES
-            LABELS "${SMOKE_LABELS}"
+            LABELS "${SMOKE_LABELS};synchronization"
             SKIP_REGULAR_EXPRESSION "KERA_GPU_SMOKE_SKIPPED"
+            ENVIRONMENT "VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation;VK_LAYER_VALIDATE_SYNC=1"
         )
-        if(SMOKE_VALIDATION_LAYER)
-            set(validation_environment "VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation")
-            if(SMOKE_VALIDATION_SYNC)
-                list(APPEND validation_environment "VK_LAYER_VALIDATE_SYNC=1")
-            endif()
-            set_tests_properties(${test_name} PROPERTIES ENVIRONMENT "${validation_environment}")
-        endif()
     endfunction()
+
+    add_test(NAME kera_smoke_validation_output
+        COMMAND ${CMAKE_COMMAND} -P "${CMAKE_SOURCE_DIR}/tests/SmokeValidation.cmake"
+    )
+    set_tests_properties(kera_smoke_validation_output PROPERTIES LABELS "quick;sample;validation")
 
     add_test(NAME kera_samples_sponza_asset_layout_smoke
         COMMAND ${CMAKE_COMMAND}
@@ -156,7 +162,6 @@ if(BUILD_TESTING)
         ARGS --smoke-test --smoke-frames 1
         LOG kera_validation_smoke.log
         LABELS vulkan validation render
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_resize_smoke
@@ -171,7 +176,6 @@ if(BUILD_TESTING)
         ARGS --smoke-test --smoke-frames 2 --sample-index 2
         LOG kera_many_lights_smoke.log
         LABELS vulkan validation render descriptor render_target
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_depth_smoke
@@ -179,7 +183,6 @@ if(BUILD_TESTING)
         ARGS --smoke-test --smoke-frames 2 --sample-index 2
         LOG kera_depth_smoke.log
         LABELS vulkan validation render render_target depth
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_many_lights_resize_smoke
@@ -187,7 +190,6 @@ if(BUILD_TESTING)
         ARGS --smoke-test --smoke-frames 2 --resize-smoke --sample-index 2
         LOG kera_many_lights_resize_smoke.log
         LABELS vulkan validation render resize render_target descriptor depth
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_instanced_resize_smoke
@@ -195,7 +197,6 @@ if(BUILD_TESTING)
         ARGS --smoke-test --smoke-frames 2 --resize-smoke --sample-index 1
         LOG kera_instanced_resize_smoke.log
         LABELS vulkan validation render resize descriptor
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_damaged_helmet_smoke
@@ -203,7 +204,6 @@ if(BUILD_TESTING)
         ARGS --smoke-test --smoke-frames 2 --sample-index 3 --hide-stats-overlay
         LOG kera_damaged_helmet_smoke.log
         LABELS vulkan validation render texture gltf descriptor
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_damaged_helmet_ibl_smoke
@@ -211,7 +211,6 @@ if(BUILD_TESTING)
         ARGS --smoke-test --smoke-frames 2 --sample-index 4 --hide-stats-overlay
         LOG kera_damaged_helmet_ibl_smoke.log
         LABELS vulkan validation render texture gltf descriptor ibl ktx
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_damaged_helmet_zero_resize_smoke
@@ -219,7 +218,6 @@ if(BUILD_TESTING)
         ARGS --smoke-test --smoke-frames 2 --sample-index 3 --zero-resize-smoke --hide-stats-overlay
         LOG kera_damaged_helmet_zero_resize_smoke.log
         LABELS vulkan validation render resize texture gltf descriptor
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_damaged_helmet_visual_regression_smoke
@@ -270,7 +268,6 @@ if(BUILD_TESTING)
         LABELS vulkan validation render attachment readback
         # This smoke validates offscreen readback; the shadow lens smokes below validate cast-shadow output.
         REQUIRED_OUTPUT "Multi-Pass Sponza scene capture verified."
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_multi_pass_shadows_disabled_smoke
@@ -280,7 +277,6 @@ if(BUILD_TESTING)
         LOG kera_multi_pass_shadows_disabled_smoke.log
         LABELS vulkan validation render attachment shadow readback
         REQUIRED_OUTPUT "Multi-Pass Sponza shadows-disabled scene capture verified."
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_multi_pass_resize_smoke
@@ -290,7 +286,6 @@ if(BUILD_TESTING)
         LOG kera_multi_pass_resize_smoke.log
         LABELS vulkan validation render attachment resize readback
         REQUIRED_OUTPUT "after final resize"
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_multi_pass_msaa_smoke
@@ -303,7 +298,6 @@ if(BUILD_TESTING)
         SCREENSHOT_FRAMES 3
         SCREENSHOT_DIR visual_regression/multi_pass_msaa
         METRICS_ARGS --min-coverage 0.60 --max-coverage 0.90 --min-luma-range 0.45
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_attachment_reconfigure_smoke
@@ -311,10 +305,8 @@ if(BUILD_TESTING)
         TIMEOUT 45
         ARGS --smoke-test --smoke-frames 9 --sample attachment-playground --attachment-msaa 4 --attachment-reconfigure-smoke --multi-pass-capture-smoke --hide-stats-overlay
         LOG kera_attachment_reconfigure_smoke.log
-        LABELS vulkan validation render attachment msaa shadow reconfigure readback synchronization
+        LABELS vulkan validation render attachment msaa shadow reconfigure readback
         REQUIRED_OUTPUT "ATTACHMENT_PLAYGROUND_RECONFIGURE_SMOKE complete active_msaa=4 shadow_resolution=1024 shadows=on preview=off"
-        VALIDATION_LAYER
-        VALIDATION_SYNC
     )
 
     kera_add_sample_smoke(kera_samples_multi_pass_shadow_preview_smoke
@@ -327,7 +319,6 @@ if(BUILD_TESTING)
         SCREENSHOT_FRAMES 1
         SCREENSHOT_DIR visual_regression/multi_pass_shadow_preview
         METRICS_ARGS --min-coverage 0.35 --max-coverage 0.75 --min-luma-range 0.70 --min-dark-coverage 0.30
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_multi_pass_shadow_inset_smoke
@@ -340,7 +331,6 @@ if(BUILD_TESTING)
         SCREENSHOT_FRAMES 3
         SCREENSHOT_DIR visual_regression/multi_pass_shadow_inset
         METRICS_ARGS --min-coverage 0.60 --max-coverage 0.90 --min-luma-range 0.45
-        VALIDATION_LAYER
     )
 
     kera_add_sample_smoke(kera_samples_multi_pass_msaa_comparison_smoke
@@ -353,8 +343,6 @@ if(BUILD_TESTING)
         SCREENSHOT_FRAMES 3
         SCREENSHOT_DIR visual_regression/multi_pass_msaa_comparison
         METRICS_ARGS --min-coverage 0.60 --max-coverage 0.90 --min-luma-range 0.45 --min-msaa-marker-coverage 0.003
-        VALIDATION_LAYER
-        VALIDATION_SYNC
     )
 
     kera_add_sample_smoke(kera_samples_multi_pass_shadow_comparison_smoke
@@ -367,8 +355,6 @@ if(BUILD_TESTING)
         SCREENSHOT_FRAMES 3
         SCREENSHOT_DIR visual_regression/multi_pass_shadow_comparison
         METRICS_ARGS --min-coverage 0.60 --max-coverage 0.90 --min-luma-range 0.45 --min-shadow-marker-coverage 0.003 --min-shadow-pane-delta 0.005 --min-shadow-pane-luma-range 0.45 --min-shadow-diagonal-contrast 0.015 --min-shadow-diagonal-mean-delta 0.00015
-        VALIDATION_LAYER
-        VALIDATION_SYNC
     )
 
     kera_add_sample_smoke(kera_samples_multi_pass_shadow_comparison_single_sample_smoke
@@ -381,8 +367,6 @@ if(BUILD_TESTING)
         SCREENSHOT_FRAMES 3
         SCREENSHOT_DIR visual_regression/multi_pass_shadow_comparison_single_sample
         METRICS_ARGS --min-coverage 0.60 --max-coverage 0.90 --min-luma-range 0.45 --min-shadow-marker-coverage 0.003 --min-shadow-pane-delta 0.005 --min-shadow-pane-luma-range 0.45 --min-shadow-diagonal-contrast 0.015 --min-shadow-diagonal-mean-delta 0.00015
-        VALIDATION_LAYER
-        VALIDATION_SYNC
     )
 
     kera_add_sample_smoke(kera_samples_attachment_performance_smoke
@@ -390,10 +374,8 @@ if(BUILD_TESTING)
         TIMEOUT 60
         ARGS --smoke-test --smoke-frames 10 --sample attachment-playground --attachment-msaa 4 --attachment-shadow-resolution 4096 --attachment-shadow-comparison --attachment-performance-smoke --hide-stats-overlay --hide-sample-ui
         LOG kera_attachment_performance_smoke.log
-        LABELS vulkan validation render attachment performance timestamp msaa shadow synchronization
+        LABELS vulkan validation render attachment performance timestamp msaa shadow
         REQUIRED_OUTPUT "ATTACHMENT_PERFORMANCE_SMOKE verified"
-        VALIDATION_LAYER
-        VALIDATION_SYNC
     )
 
     kera_add_sample_smoke(kera_samples_attachment_performance_shadows_disabled_smoke
@@ -401,10 +383,8 @@ if(BUILD_TESTING)
         TIMEOUT 60
         ARGS --smoke-test --smoke-frames 10 --sample attachment-playground --attachment-msaa 1 --multi-pass-shadows-disabled --attachment-performance-smoke --hide-stats-overlay --hide-sample-ui
         LOG kera_attachment_performance_shadows_disabled_smoke.log
-        LABELS vulkan validation render attachment performance timestamp shadow synchronization
+        LABELS vulkan validation render attachment performance timestamp shadow
         REQUIRED_OUTPUT "expected_count=3 observed_count=3"
-        VALIDATION_LAYER
-        VALIDATION_SYNC
     )
 
     kera_add_sample_smoke(kera_samples_attachment_performance_ui_smoke
@@ -412,13 +392,11 @@ if(BUILD_TESTING)
         TIMEOUT 60
         ARGS --smoke-test --smoke-frames 10 --sample attachment-playground --attachment-msaa 4 --attachment-shadow-resolution 4096 --attachment-shadow-comparison --attachment-performance-smoke --hide-stats-overlay
         LOG kera_attachment_performance_ui_smoke.log
-        LABELS vulkan validation render attachment performance timestamp msaa shadow synchronization visual ui
+        LABELS vulkan validation render attachment performance timestamp msaa shadow visual ui
         SCREENSHOT_FRAMES 9
         SCREENSHOT_DIR visual_regression/attachment_performance_ui
         METRICS_ARGS --min-coverage 0.40 --max-coverage 0.95 --min-luma-range 0.45 --min-ui-status-coverage 0.50
         REQUIRED_OUTPUT "ATTACHMENT_PERFORMANCE_SMOKE verified"
-        VALIDATION_LAYER
-        VALIDATION_SYNC
     )
     kera_add_sample_smoke(kera_samples_multi_pass_visual_smoke
         LABEL Kera_multi_pass_visual_smoke
@@ -429,6 +407,5 @@ if(BUILD_TESTING)
         SCREENSHOT_FRAMES 3
         SCREENSHOT_DIR visual_regression/multi_pass
         METRICS_ARGS --min-coverage 0.60 --max-coverage 0.90 --min-luma-range 0.45
-        VALIDATION_LAYER
     )
 endif()
