@@ -43,6 +43,16 @@ SPDX-License-Identifier: Apache-2.0
 - Check `Result<T>` before accessing its value. Preserve diagnostics.
 - On failure, close scopes and release acquired resources. Build replacements before discarding working resources.
 
+## Vulkan work
+
+- Always consult the [Vulkan specification](https://docs.vulkan.org/spec/latest/chapters/introduction.html)
+  and follow the best practices in the [Khronos Vulkan Guide](https://docs.vulkan.org/guide/latest/).
+  Use the Vulkan skill and documentation tools when available. The specification takes precedence.
+- Check the target Vulkan version, enabled features and extensions. Never assume OpenGL or DirectX
+  behaviour for coordinates, depth, resource binding, image layouts or synchronization.
+- Make resource lifetimes and dependencies explicit. Derive barriers from actual producer and consumer
+  stages and accesses. Verify with Vulkan synchronization validation.
+
 ## Rendering samples
 
 - Use public Kera APIs only. Never include private headers or bypass the renderer.
