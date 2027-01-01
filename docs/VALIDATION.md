@@ -48,6 +48,20 @@ ctest --test-dir build/windows-debug -C Debug --rerun-failed --output-on-failure
 On Linux, replace `--test-dir build/windows-debug -C Debug` with
 `--test-dir build/linux-debug`.
 
+## Check Python tools
+
+From the repository root, run the same lint and formatting checks as the
+Windows style job. uv creates a local environment from the committed lockfile.
+
+```powershell
+uv run --project tools --locked ruff check tools
+uv run --project tools --locked ruff format --check tools
+```
+
+Omit `--check` to apply formatting. The development environment uses Python
+3.11 or newer. RenderDoc still runs its replay script with its own Python
+interpreter and bindings, so Ruff targets Python 3.8 syntax.
+
 ## Run Vulkan smoke tests
 
 Use a Vulkan device, a display and the Khronos validation layer. Each GPU
@@ -200,7 +214,7 @@ Local Debug paths differ from the Windows Release paths in CI.
 
 | Job | Checks |
 | --- | --- |
-| Windows style | `run-clang-format.ps1` and `run-clang-tidy.ps1 --local` |
+| Windows style | Ruff lint and formatting checks, `run-clang-format.ps1` and `run-clang-tidy.ps1 --local` |
 | Windows release static unit tests | Build unit tests and samples; run `-L quick` in `build/windows-release-static` |
 | WSL Linux build and quick tests | Build in Ubuntu and run `-L quick` in `build/linux-debug` |
 | Windows release shared Vulkan smoke | Build samples and image metrics; run `-L vulkan` with GPU tests enabled in `build/windows-release-shared` |

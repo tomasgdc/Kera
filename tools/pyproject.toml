@@ -1,0 +1,21 @@
+# Copyright 2026 Tomas Mikalauskas
+# SPDX-License-Identifier: Apache-2.0
+
+[project]
+name = "kera-tools"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[dependency-groups]
+dev = ["ruff>=0.17.8"]
+
+[tool.uv]
+system-certs = true
+
+[tool.ruff]
+line-length = 120
+# Replay scripts must also parse in RenderDoc's embedded interpreter.
+target-version = "py38"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]

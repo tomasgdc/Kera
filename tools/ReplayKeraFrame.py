@@ -81,12 +81,19 @@ def inspect_frame(controller, index, output):
         scene = [a for a in draws if a.outputs[0] in textures and textures[a.outputs[0]].msSamp == 4]
         if not scene:
             raise ValueError("Missing 4x MSAA scene attachment")
-        if not any(a.depthOut != rd.ResourceId.Null() and a.outputs[0] == rd.ResourceId.Null()
-                   and a.eventId < scene[0].eventId for a in draws):
+        if not any(
+            a.depthOut != rd.ResourceId.Null() and a.outputs[0] == rd.ResourceId.Null() and a.eventId < scene[0].eventId
+            for a in draws
+        ):
             raise ValueError("Missing depth-only shadow pass")
-        if not any(a.flags & rd.ActionFlags.Resolve and scene[-1].eventId < a.eventId < draws[-1].eventId
-                   and a.copySource == scene[-1].outputs[0] and a.copyDestination in inputs
-                   and textures[a.copyDestination].msSamp == 1 for a in events):
+        if not any(
+            a.flags & rd.ActionFlags.Resolve
+            and scene[-1].eventId < a.eventId < draws[-1].eventId
+            and a.copySource == scene[-1].outputs[0]
+            and a.copyDestination in inputs
+            and textures[a.copyDestination].msSamp == 1
+            for a in events
+        ):
             raise ValueError("The final pass must sample the resolved scene colour")
 
     save = rd.TextureSave()
