@@ -8,7 +8,7 @@ set(enabled "Current Enables: VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALID
 function(check_validation message_text expected_error)
     execute_process(
         COMMAND "${CMAKE_COMMAND}" "-DKERA_SAMPLE_EXE=${CMAKE_COMMAND}"
-            "-DKERA_SAMPLE_ARGS=-E;echo;${message_text}"
+            "-DKERA_SAMPLE_ARGS=-E;echo;${message_text};${ARGN}"
             -P "${CMAKE_CURRENT_LIST_DIR}/../cmake/RunKeraSampleSmoke.cmake"
         RESULT_VARIABLE result
         ERROR_VARIABLE diagnostic
@@ -22,7 +22,12 @@ function(check_validation message_text expected_error)
     endif()
 endfunction()
 
+check_validation("${enabled} [ERROR] Failed to initialize renderer" "did not complete")
+check_validation("${enabled}" "did not complete" --zero-resize-smoke)
+check_validation("${enabled} Sample zero-size resize completed." "" --zero-resize-smoke)
+set(completed "Sample smoke frame limit reached.")
+set(enabled "${enabled} ${completed}")
 check_validation("${enabled}" "")
-check_validation("Current Enables: None." "synchronization validation was not confirmed")
+check_validation("Current Enables: None. ${completed}" "synchronization validation was not confirmed")
 check_validation("${enabled} SYNC-HAZARD-READ-AFTER-WRITE" "synchronization hazard detected")
 check_validation("${enabled} [ERROR] Vulkan validation: mock" "emitted Vulkan validation errors")
