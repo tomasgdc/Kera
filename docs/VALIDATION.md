@@ -3,18 +3,21 @@ Copyright 2026 Tomas Mikalauskas
 SPDX-License-Identifier: Apache-2.0
 -->
 
-[Kera](../README.md) / [Renderer API](RENDERER_API.md) · [Rendering features](RENDERING_FEATURES.md) · [Renderer ABI](RENDERER_ABI.md) · [Struct registration](STRUCT_REGISTRATION.md) · Testing and validation
-
 # Testing and validation
 
-[Quick tests](#default-validation) · [Filter tests](#ctest-labels) ·
-[GPU tests](#run-vulkan-smoke-tests) · [Frame capture](#capture-a-frame) ·
-[Shader checks](#shader-contracts) · [CI](#github-actions)
+- [Quick tests](#default-validation)
+- [Filter tests](#ctest-labels)
+- [Python tools](#check-python-tools)
+- [GPU tests](#run-vulkan-smoke-tests)
+- [Windows GPU validation](#validate-the-windows-build)
+- [Frame capture](#capture-a-frame)
+- [Shader checks](#shader-contracts)
+- [CI](#github-actions)
 
 ## Default validation
 
 [Build Kera](../README.md#build-kera), then run these commands from the repository
-root. The quick tests need no GPU when `KERA_RUN_GPU_SMOKE` is unset.
+root. The quick tests do not require a GPU unless you set `KERA_RUN_GPU_SMOKE=1`.
 
 **Windows (PowerShell)**
 
@@ -48,18 +51,44 @@ ctest --test-dir build/windows-debug -C Debug --rerun-failed --output-on-failure
 On Linux, replace `--test-dir build/windows-debug -C Debug` with
 `--test-dir build/linux-debug`.
 
+## Check Python tools
+
+Run the same Python checks as CI from the repository root.
+You do not need RenderDoc or a GPU for these tests.
+CI fails if line coverage across `tools/src` falls below 80%.
+
+```powershell
+uv run --project tools --locked pre-commit run --all-files
+uv run --directory tools --locked pytest tests --cov=src
+```
+
+Ruff uses the project's minimum Python version (3.11) for linting and
+formatting. Only [ReplayKeraFrame.py](../tools/src/ReplayKeraFrame.py) targets
+Python 3.8 because qrenderdoc runs it with its embedded interpreter.
+
+The hooks check the lockfile, lint Python files and verify formatting without
+changing files. To apply formatting, run
+`uv run --directory tools --locked ruff format src tests`.
+
+To check staged files automatically, run `uv run --project tools --locked pre-commit install`
+once. If Git uses a shared `core.hooksPath`, configure the existing hook
+manager to run `uv run --project tools --locked pre-commit run` instead.
+
 ## Run Vulkan smoke tests
 
-Use a Vulkan device, a display and the validation layers. Without
-`KERA_RUN_GPU_SMOKE=1`, CTest skips the GPU samples.
+You need a Vulkan device, a display and the Khronos validation layer.
+CTest skips GPU samples unless you set `KERA_RUN_GPU_SMOKE=1`. Each sample
+test checks that the layer reports synchronization validation as active.
+Missing confirmation, synchronization hazards and validation errors all
+cause the test to fail.
 
 ```powershell
 $env:KERA_RUN_GPU_SMOKE = '1'
 ctest --test-dir build/windows-debug -C Debug --output-on-failure
 ```
 
-For a focused run, choose one command below. The recording lifetime regression
-belongs to `quick`, not `vulkan`. It runs only when the GPU flag is set.
+To run a subset, choose one of the commands below. The recording lifetime
+regression test has the `quick` label, not `vulkan`, but still requires the GPU flag.
 
 ```powershell
 # GPU samples only
@@ -77,13 +106,50 @@ To return to host-only tests, run `$env:KERA_RUN_GPU_SMOKE = '0'`.
 ## GPU smoke logs
 
 The [smoke runner](../cmake/RunKeraSampleSmoke.cmake) saves sample output
-beside the executable. Check the exit code, required output, validation
-messages and any screenshot checks.
+beside the executable. Review the exit code, expected log messages, validation
+errors and screenshot results.
 
 ```powershell
 $logs = 'build/windows-debug/samples/Debug'
 Get-Content "$logs/kera_resize_smoke.log" -Tail 30
 Select-String -Path "$logs/*_smoke.log" -SimpleMatch '[ERROR] Vulkan validation:'
+```
+
+## Validate the Windows build
+
+Use an interactive Windows desktop and fetch the Git LFS assets.
+Before configuring CMake, install:
+
+- The Vulkan SDK, including the screenshot layer.
+- RenderDoc in its default location, including the Vulkan capture layer, application header and GUI.
+
+```powershell
+cmake --preset windows-release-shared
+cmake --build --preset windows-release-shared --target kera_samples kera_ppm_metrics --config Release
+./tools/ValidateKeraSamples.ps1 -Mode CI
+```
+
+The script runs the Vulkan smoke tests, then captures each sample's second
+frame with the UI and statistics hidden. During replay, it checks draw calls,
+resource bindings and the final image. The Attachment Playground requests
+4x MSAA. Animations advance by 1/60 of a second per frame.
+
+- `-Mode Full`: run each smoke test up to three times, stopping on its first failure.
+- `-SampleIndex 2`: capture and replay Many Lights without running the smoke tests.
+- `-BuildDir build/windows-debug -Configuration Debug`: use a Debug build.
+
+Find reports and captures in `gpu-validation` under the build directory.
+The script compares images at 160 x 90 pixels. A pixel counts as changed
+if any RGB channel differs by more than 12 on a scale of 0 to 255.
+The check fails if more than 1% of pixels change.
+
+If the check fails, inspect `actual.png`, `expected.png` and `difference.png`.
+Only update a reference after reviewing the full-resolution image.
+To update Many Lights locally, run the command below and review the Git LFS
+diff. CI rejects reference updates.
+
+```powershell
+./tools/ValidateKeraSamples.ps1 -SampleIndex 2 -UpdateReferences
 ```
 
 ## Capture a frame
@@ -92,13 +158,13 @@ Choose a command for sample 2 (Many Lights):
 
 ```powershell
 # Preview the sample command without launching it.
-./tools/CaptureKeraFrame.ps1 -Tool Print -SampleIndex 2 -Frames 2
+./tools/CaptureKeraFrame.ps1 -Tool Print -SampleIndex 2 -Frames 3
 
 # Launch the sample under RenderDoc.
-./tools/CaptureKeraFrame.ps1 -Tool RenderDoc -SampleIndex 2 -Frames 2
+./tools/CaptureKeraFrame.ps1 -Tool RenderDoc -SampleIndex 2 -Frames 3
 
 # Write an Nsight Graphics launch sheet and open Nsight if available.
-./tools/CaptureKeraFrame.ps1 -Tool Nsight -SampleIndex 2 -Frames 2
+./tools/CaptureKeraFrame.ps1 -Tool Nsight -SampleIndex 2 -Frames 3
 ```
 
 In the geometry pass, look for an offscreen colour target and a depth clear.
@@ -157,10 +223,18 @@ Local Debug paths differ from the Windows Release paths in CI.
 
 | Job | Checks |
 | --- | --- |
-| Windows style | `run-clang-format.ps1` and `run-clang-tidy.ps1 --local` |
+| Windows style | Python hooks, tests and coverage, `run-clang-format.ps1` and `run-clang-tidy.ps1 --local` |
 | Windows release static unit tests | Build unit tests and samples; run `-L quick` in `build/windows-release-static` |
 | WSL Linux build and quick tests | Build in Ubuntu and run `-L quick` in `build/linux-debug` |
-| Windows release shared Vulkan smoke | Build samples and image metrics; run `-L vulkan` with GPU tests enabled in `build/windows-release-shared` |
+| Windows release shared Vulkan smoke | Run Vulkan smoke tests, replay RenderDoc captures and compare reference images |
 
-On Vulkan job failure, download the workflow artifact for sample logs and
-`visual_regression` captures from `build/windows-release-shared/samples/Release`.
+If the Vulkan job fails, download the `windows-vulkan-smoke-diagnostics` artifact
+for the sample logs, validation reports, RenderDoc captures and image comparisons.
+
+## Related guides
+
+- [Kera](../README.md)
+- [Renderer API](RENDERER_API.md)
+- [Rendering features](RENDERING_FEATURES.md)
+- [Renderer ABI](RENDERER_ABI.md)
+- [Struct registration](STRUCT_REGISTRATION.md)

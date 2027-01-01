@@ -35,7 +35,11 @@ if(DEFINED KERA_SAMPLE_SCREENSHOT_DIR AND NOT KERA_SAMPLE_SCREENSHOT_DIR STREQUA
     if(DEFINED ENV{VK_INSTANCE_LAYERS} AND NOT "$ENV{VK_INSTANCE_LAYERS}" STREQUAL "")
         set(vk_instance_layers "$ENV{VK_INSTANCE_LAYERS};${vk_instance_layers}")
     endif()
-    string(REPLACE ";" "\\;" vk_instance_layers "${vk_instance_layers}")
+    if(WIN32)
+        string(REPLACE ";" "\\;" vk_instance_layers "${vk_instance_layers}")
+    else()
+        string(REPLACE ";" ":" vk_instance_layers "${vk_instance_layers}")
+    endif()
     set(sample_command
         ${CMAKE_COMMAND} -E env
             "VK_INSTANCE_LAYERS=${vk_instance_layers}"
@@ -108,6 +112,12 @@ endif()
 
 if(KERA_FAIL_ON_VALIDATION_ERRORS)
     set(sample_output "${sample_stdout}\n${sample_stderr}")
+    if(NOT sample_output MATCHES "Current Enables:[^\n]*VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
+        message(FATAL_ERROR "${KERA_SAMPLE_LABEL}: synchronization validation was not confirmed")
+    endif()
+    if(sample_output MATCHES "SYNC-HAZARD")
+        message(FATAL_ERROR "${KERA_SAMPLE_LABEL}: synchronization hazard detected")
+    endif()
     string(FIND "${sample_output}" "[ERROR] Vulkan validation:" validation_error_index)
     if(NOT validation_error_index EQUAL -1)
         message(STATUS "${sample_stdout}")
