@@ -50,15 +50,19 @@ On Linux, replace `--test-dir build/windows-debug -C Debug` with
 
 ## Check Python tools
 
-From the repository root, run the same lint and formatting checks as the
-Windows style job. uv creates a local environment from the committed lockfile.
+From the repository root, install the Git hook once and run the same checks
+as the Windows style job. uv manages pre-commit and Ruff in one environment.
 
 ```powershell
-uv run --project tools --locked ruff check tools
-uv run --project tools --locked ruff format --check tools
+uv run --project tools --locked pre-commit install
+uv run --project tools --locked pre-commit run --all-files
 ```
 
-Omit `--check` to apply formatting. The development environment uses Python
+The hooks check the lockfile and lint and format-check staged Python tools
+without rewriting them. Run `uv run --project tools --locked ruff format tools`
+to apply formatting. If Git uses a shared `core.hooksPath`, use its hook
+manager to chain `uv run --project tools --locked pre-commit run` instead of
+replacing the shared hooks. The development environment uses Python
 3.11 or newer. RenderDoc still runs its replay script with its own Python
 interpreter and bindings, so Ruff targets Python 3.8 syntax.
 

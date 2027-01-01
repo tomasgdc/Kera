@@ -1,0 +1,22 @@
+# Copyright 2026 Tomas Mikalauskas
+# SPDX-License-Identifier: Apache-2.0
+
+repos:
+  - repo: local
+    hooks:
+      - id: uv-lock
+        name: Check the Python tools lockfile
+        language: system
+        entry: uv lock --project tools --check
+        files: ^(tools/(pyproject\.toml|uv\.lock)|\.pre-commit-config\.yaml)$
+        pass_filenames: false
+      - id: ruff-check
+        name: Lint Python tools
+        language: system
+        entry: uv run --project tools --locked ruff check
+        files: ^tools/.*\.pyi?$
+      - id: ruff-format
+        name: Check Python formatting
+        language: system
+        entry: uv run --project tools --locked ruff format --check
+        files: ^tools/.*\.pyi?$
