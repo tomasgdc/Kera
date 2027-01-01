@@ -67,11 +67,12 @@ replacing the shared hooks. The development environment uses Python
 interpreter and bindings, so Ruff targets Python 3.8 syntax.
 
 Run the Python unit tests from the tools directory. They do not require
-RenderDoc or a GPU. CI runs these separately from the pre-commit checks.
+RenderDoc or a GPU. CI runs these separately from the pre-commit checks
+and fails if total Python line coverage under `tools/src` is below 80%.
 
 ```powershell
 Set-Location tools
-uv run pytest tests
+uv run pytest tests --cov=src
 ```
 
 ## Run Vulkan smoke tests

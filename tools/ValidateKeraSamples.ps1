@@ -48,7 +48,7 @@ function Invoke-FrameCheck([int] $Index) {
 
     $start = New-Object System.Diagnostics.ProcessStartInfo
     $start.FileName = Join-Path $env:ProgramFiles "RenderDoc/qrenderdoc.exe"
-    $start.Arguments = "--python `"$PSScriptRoot/ReplayKeraFrame.py`""
+    $start.Arguments = "--python `"$PSScriptRoot/src/ReplayKeraFrame.py`""
     $start.UseShellExecute = $false
     $start.WindowStyle = "Hidden"
     $start.EnvironmentVariables["KERA_CAPTURE_PATH"] = $captures[0].FullName

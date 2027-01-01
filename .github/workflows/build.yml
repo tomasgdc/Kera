@@ -61,9 +61,9 @@ jobs:
       - name: Check Python tools
         run: uv run --project tools --locked pre-commit run --all-files
 
-      - name: Test Python tools
+      - name: Test Python tools with coverage
         working-directory: tools
-        run: uv run --locked pytest tests
+        run: uv run --locked pytest tests --cov=src
 
       - name: Add LLVM to PATH
         shell: powershell
