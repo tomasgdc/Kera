@@ -4,6 +4,7 @@
 #include "kera/renderer/instance.h"
 
 #include "kera/utilities/logger.h"
+#include "vulkan_device_policy.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -173,6 +174,26 @@ namespace kera
             shutdown();
         }
 
+        const auto enumerate_version = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
+            vkGetInstanceProcAddr(VK_NULL_HANDLE, "vkEnumerateInstanceVersion"));
+        uint32_t loader_version = VK_API_VERSION_1_0;
+        if (enumerate_version)
+        {
+            const auto result = enumerate_version(&loader_version);
+            if (result != VK_SUCCESS)
+            {
+                Logger::getInstance().error("vkEnumerateInstanceVersion failed: " + std::to_string(result));
+                return false;
+            }
+        }
+
+        if (!vulkanPolicy::supportsVersion(loader_version))
+        {
+            Logger::getInstance().error("Kera requires a Vulkan 1.3 loader, found " +
+                                        vulkanPolicy::versionString(loader_version));
+            return false;
+        }
+
         m_validation_enabled = enable_validation && checkValidationLayerSupport();
 
         if (enable_validation && !m_validation_enabled)
@@ -256,7 +277,7 @@ namespace kera
         app_info.applicationVersion = app_version;
         app_info.pEngineName = "Kera";
         app_info.engineVersion = VK_MAKE_VERSION(0, 1, 0);
-        app_info.apiVersion = VK_API_VERSION_1_3;
+        app_info.apiVersion = vulkanPolicy::kApiVersion;
 
         VkInstanceCreateInfo create_info{};
         create_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;

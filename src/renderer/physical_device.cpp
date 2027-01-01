@@ -4,11 +4,13 @@
 #include "kera/renderer/physical_device.h"
 
 #include "kera/utilities/logger.h"
+#include "vulkan_device_policy.h"
 
 #include <vulkan/vulkan.h>
 
 #include <set>
 #include <string>
+#include <utility>
 
 namespace kera
 {
@@ -16,18 +18,25 @@ namespace kera
     namespace
     {
 
-        // Required device extensions
-        const std::vector<const char*> kDeviceExtensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-
         bool checkDeviceExtensionSupport(VkPhysicalDevice device)
         {
             uint32_t extension_count;
-            vkEnumerateDeviceExtensionProperties(device, nullptr, &extension_count, nullptr);
+            if (vkEnumerateDeviceExtensionProperties(device, nullptr, &extension_count, nullptr) != VK_SUCCESS)
+            {
+                Logger::getInstance().error("vkEnumerateDeviceExtensionProperties failed.");
+                return false;
+            }
 
             std::vector<VkExtensionProperties> available_extensions(extension_count);
-            vkEnumerateDeviceExtensionProperties(device, nullptr, &extension_count, available_extensions.data());
+            if (vkEnumerateDeviceExtensionProperties(device, nullptr, &extension_count, available_extensions.data()) !=
+                VK_SUCCESS)
+            {
+                Logger::getInstance().error("vkEnumerateDeviceExtensionProperties failed.");
+                return false;
+            }
 
-            std::set<std::string> required_extensions(kDeviceExtensions.begin(), kDeviceExtensions.end());
+            std::set<std::string> required_extensions(vulkanPolicy::kExtensions.begin(),
+                                                      vulkanPolicy::kExtensions.end());
 
             for (const auto& extension : available_extensions)
             {
@@ -56,7 +65,11 @@ namespace kera
                 }
 
                 VkBool32 present_support = false;
-                vkGetPhysicalDeviceSurfaceSupportKHR(device, i, surface, &present_support);
+                if (vkGetPhysicalDeviceSurfaceSupportKHR(device, i, surface, &present_support) != VK_SUCCESS)
+                {
+                    Logger::getInstance().error("vkGetPhysicalDeviceSurfaceSupportKHR failed.");
+                    return {};
+                }
 
                 if (present_support)
                 {
@@ -76,54 +89,51 @@ namespace kera
 
         SwapChainSupportDetails querySwapChainSupport(VkPhysicalDevice device, VkSurfaceKHR surface)
         {
-            SwapChainSupportDetails details;
+            SwapChainSupportDetails details{};
 
-            vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device, surface, &details.capabilities);
+            if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device, surface, &details.capabilities) != VK_SUCCESS)
+            {
+                Logger::getInstance().error("vkGetPhysicalDeviceSurfaceCapabilitiesKHR failed.");
+                return {};
+            }
 
             uint32_t format_count;
-            vkGetPhysicalDeviceSurfaceFormatsKHR(device, surface, &format_count, nullptr);
+            if (vkGetPhysicalDeviceSurfaceFormatsKHR(device, surface, &format_count, nullptr) != VK_SUCCESS)
+            {
+                Logger::getInstance().error("vkGetPhysicalDeviceSurfaceFormatsKHR failed.");
+                return {};
+            }
 
             if (format_count != 0)
             {
                 details.formats.resize(format_count);
-                vkGetPhysicalDeviceSurfaceFormatsKHR(device, surface, &format_count, details.formats.data());
+                if (vkGetPhysicalDeviceSurfaceFormatsKHR(device, surface, &format_count, details.formats.data()) !=
+                    VK_SUCCESS)
+                {
+                    Logger::getInstance().error("vkGetPhysicalDeviceSurfaceFormatsKHR failed.");
+                    return {};
+                }
             }
 
             uint32_t present_mode_count;
-            vkGetPhysicalDeviceSurfacePresentModesKHR(device, surface, &present_mode_count, nullptr);
+            if (vkGetPhysicalDeviceSurfacePresentModesKHR(device, surface, &present_mode_count, nullptr) != VK_SUCCESS)
+            {
+                Logger::getInstance().error("vkGetPhysicalDeviceSurfacePresentModesKHR failed.");
+                return {};
+            }
 
             if (present_mode_count != 0)
             {
                 details.present_modes.resize(present_mode_count);
-                vkGetPhysicalDeviceSurfacePresentModesKHR(device, surface, &present_mode_count,
-                                                          details.present_modes.data());
+                if (vkGetPhysicalDeviceSurfacePresentModesKHR(device, surface, &present_mode_count,
+                                                              details.present_modes.data()) != VK_SUCCESS)
+                {
+                    Logger::getInstance().error("vkGetPhysicalDeviceSurfacePresentModesKHR failed.");
+                    return {};
+                }
             }
 
             return details;
-        }
-
-        bool isDeviceSuitable(VkPhysicalDevice device, VkSurfaceKHR surface)
-        {
-            VkPhysicalDeviceProperties device_properties;
-            vkGetPhysicalDeviceProperties(device, &device_properties);
-
-            VkPhysicalDeviceFeatures device_features;
-            vkGetPhysicalDeviceFeatures(device, &device_features);
-
-            bool extensions_supported = checkDeviceExtensionSupport(device);
-            bool swap_chain_adequate = false;
-
-            if (extensions_supported)
-            {
-                SwapChainSupportDetails swap_chain_support = querySwapChainSupport(device, surface);
-                swap_chain_adequate = !swap_chain_support.formats.empty() && !swap_chain_support.present_modes.empty();
-            }
-
-            QueueFamilyIndices indices = findQueueFamilies(device, surface);
-
-            return device_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU &&
-                   device_features.geometryShader && indices.isComplete() && extensions_supported &&
-                   swap_chain_adequate;
         }
 
     }  // anonymous namespace
@@ -132,6 +142,7 @@ namespace kera
 
     bool PhysicalDevice::initialize(VkInstance instance, VkSurfaceKHR surface)
     {
+        shutdown();
         pickPhysicalDevice(instance, surface);
         return m_physical_device != VK_NULL_HANDLE;
     }
@@ -144,7 +155,11 @@ namespace kera
     void PhysicalDevice::pickPhysicalDevice(VkInstance instance, VkSurfaceKHR surface)
     {
         uint32_t device_count = 0;
-        vkEnumeratePhysicalDevices(instance, &device_count, nullptr);
+        if (vkEnumeratePhysicalDevices(instance, &device_count, nullptr) != VK_SUCCESS)
+        {
+            Logger::getInstance().error("vkEnumeratePhysicalDevices failed.");
+            return;
+        }
 
         if (device_count == 0)
         {
@@ -153,18 +168,63 @@ namespace kera
         }
 
         std::vector<VkPhysicalDevice> devices(device_count);
-        vkEnumeratePhysicalDevices(instance, &device_count, devices.data());
-
-        for (const auto& device : devices)
+        if (vkEnumeratePhysicalDevices(instance, &device_count, devices.data()) != VK_SUCCESS)
         {
-            if (isDeviceSuitable(device, surface))
+            Logger::getInstance().error("vkEnumeratePhysicalDevices failed.");
+            return;
+        }
+
+        devices.resize(device_count);
+        int best_preference = -1;
+        for (const auto device : devices)
+        {
+            VkPhysicalDeviceProperties properties{};
+            vkGetPhysicalDeviceProperties(device, &properties);
+            const std::string prefix = std::string("Skipping ") + properties.deviceName + ": ";
+            if (!vulkanPolicy::supportsVersion(properties.apiVersion))
             {
+                Logger::getInstance().info(prefix + "requires Vulkan 1.3, found " +
+                                           vulkanPolicy::versionString(properties.apiVersion));
+                continue;
+            }
+
+            vulkanPolicy::FeatureChain supported{};
+            vkGetPhysicalDeviceFeatures2(device, &supported.features);
+            if (const auto* missing = supported.missingRequirement())
+            {
+                Logger::getInstance().info(prefix + "missing " + missing);
+                continue;
+            }
+
+            if (!checkDeviceExtensionSupport(device))
+            {
+                Logger::getInstance().info(prefix + "VK_KHR_swapchain unavailable");
+                continue;
+            }
+
+            const auto queues = findQueueFamilies(device, surface);
+            if (!queues.isComplete())
+            {
+                Logger::getInstance().info(prefix + "missing graphics or presentation queue");
+                continue;
+            }
+
+            auto swapchain = querySwapChainSupport(device, surface);
+            if (swapchain.formats.empty() || swapchain.present_modes.empty())
+            {
+                Logger::getInstance().info(prefix + "no usable surface formats or present modes");
+                continue;
+            }
+
+            const int preference = vulkanPolicy::preference(properties.deviceType);
+            if (preference > best_preference)
+            {
+                best_preference = preference;
                 m_physical_device = device;
-                vkGetPhysicalDeviceProperties(device, &m_properties);
-                vkGetPhysicalDeviceFeatures(device, &m_features);
-                m_queue_families = findQueueFamilies(device, surface);
-                m_swap_chain_support = querySwapChainSupport(device, surface);
-                break;
+                m_properties = properties;
+                m_features = supported.features.features;
+                m_queue_families = queues;
+                m_swap_chain_support = std::move(swapchain);
             }
         }
 
