@@ -7,10 +7,6 @@ import os
 import traceback
 from pathlib import Path
 
-import renderdoc as rd
-from PySide2.QtCore import Qt
-from PySide2.QtGui import QImage, qRgb
-
 
 def actions(roots):
     for action in roots:
@@ -18,7 +14,24 @@ def actions(roots):
         yield from actions(action.children)
 
 
+def rgb_error(a, b):
+    return max(abs(((a >> n) & 255) - ((b >> n) & 255)) for n in (0, 8, 16))
+
+
+def count_changed_pixels(image, expected, diff):
+    changed = 0
+    for y in range(image.height()):
+        for x in range(image.width()):
+            error = rgb_error(image.pixel(x, y), expected.pixel(x, y))
+            changed += error > 12
+            diff.setPixel(x, y, 0xFF000000 | (error * 0x010101))
+    return changed
+
+
 def compare_image(actual, reference, output):
+    from PySide2.QtCore import Qt
+    from PySide2.QtGui import QImage
+
     image = QImage(str(actual))
     if image.isNull():
         raise ValueError("Could not read the presented image")
@@ -38,14 +51,7 @@ def compare_image(actual, reference, output):
     if expected.size() != image.size():
         raise ValueError("Missing or invalid reference: " + str(reference))
     diff = QImage(image.size(), QImage.Format_RGB32)
-    changed = 0
-    for y in range(image.height()):
-        for x in range(image.width()):
-            a = image.pixel(x, y)
-            b = expected.pixel(x, y)
-            error = max(abs(((a >> n) & 255) - ((b >> n) & 255)) for n in (0, 8, 16))
-            changed += error > 12
-            diff.setPixel(x, y, qRgb(error, error, error))
+    changed = count_changed_pixels(image, expected, diff)
     if changed > image.width() * image.height() * 0.01:
         expected.save(str(output / "expected.png"))
         diff.save(str(output / "difference.png"))
@@ -54,6 +60,8 @@ def compare_image(actual, reference, output):
 
 
 def inspect_frame(controller, index, output):
+    import renderdoc as rd
+
     events = list(actions(controller.GetRootActions()))
     draws = [a for a in events if a.flags & rd.ActionFlags.Drawcall]
     presents = [a for a in events if a.flags & rd.ActionFlags.Present]
@@ -109,6 +117,8 @@ def inspect_frame(controller, index, output):
 
 
 def replay(path, index):
+    import renderdoc as rd
+
     capture = rd.OpenCaptureFile()
     try:
         status = capture.OpenFile(str(path), "", None)
@@ -136,4 +146,5 @@ def main():
     os._exit(int("error" in result))
 
 
-main()
+if __name__ == "__main__":
+    main()

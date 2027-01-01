@@ -66,6 +66,14 @@ replacing the shared hooks. The development environment uses Python
 3.11 or newer. RenderDoc still runs its replay script with its own Python
 interpreter and bindings, so Ruff targets Python 3.8 syntax.
 
+Run the Python unit tests from the tools directory. They do not require
+RenderDoc or a GPU. CI runs these separately from the pre-commit checks.
+
+```powershell
+Set-Location tools
+uv run pytest tests
+```
+
 ## Run Vulkan smoke tests
 
 Use a Vulkan device, a display and the Khronos validation layer. Each GPU
