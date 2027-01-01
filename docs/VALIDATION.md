@@ -3,14 +3,16 @@ Copyright 2026 Tomas Mikalauskas
 SPDX-License-Identifier: Apache-2.0
 -->
 
-[Kera](../README.md) / [Renderer API](RENDERER_API.md) · [Rendering features](RENDERING_FEATURES.md) · [Renderer ABI](RENDERER_ABI.md) · [Struct registration](STRUCT_REGISTRATION.md) · Testing and validation
-
 # Testing and validation
 
-[Quick tests](#default-validation) · [Filter tests](#ctest-labels) ·
-[Python tools](#check-python-tools) · [GPU tests](#run-vulkan-smoke-tests) ·
-[Windows GPU validation](#validate-the-windows-build) · [Frame capture](#capture-a-frame) ·
-[Shader checks](#shader-contracts) · [CI](#github-actions)
+- [Quick tests](#default-validation)
+- [Filter tests](#ctest-labels)
+- [Python tools](#check-python-tools)
+- [GPU tests](#run-vulkan-smoke-tests)
+- [Windows GPU validation](#validate-the-windows-build)
+- [Frame capture](#capture-a-frame)
+- [Shader checks](#shader-contracts)
+- [CI](#github-actions)
 
 ## Default validation
 
@@ -228,3 +230,11 @@ Local Debug paths differ from the Windows Release paths in CI.
 
 If the Vulkan job fails, download the `windows-vulkan-smoke-diagnostics` artifact
 for the sample logs, validation reports, RenderDoc captures and image comparisons.
+
+## Related guides
+
+- [Kera](../README.md)
+- [Renderer API](RENDERER_API.md)
+- [Rendering features](RENDERING_FEATURES.md)
+- [Renderer ABI](RENDERER_ABI.md)
+- [Struct registration](STRUCT_REGISTRATION.md)
